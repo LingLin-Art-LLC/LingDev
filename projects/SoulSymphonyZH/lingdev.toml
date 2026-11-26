@@ -1,0 +1,20 @@
+# LingDev project
+name=SoulSymphonyZH
+title=灵魂交响乐 Soul Symphony (2019)
+version=0.1.0
+author=Ling Lin
+start=scenes/title.lscene
+window=1280x720
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/title.lscene
+scene=scenes/hub.lscene
+scene=scenes/level01.lscene
+scene=scenes/level02.lscene
+scene=scenes/level03.lscene
+scene=scenes/level04.lscene
+scene=scenes/level05.lscene
+scene=scenes/map00.lscene

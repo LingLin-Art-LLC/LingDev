@@ -1,0 +1,13 @@
+# LingDev project
+name=SoulSymphonyBattle
+title=Soul Symphony Battle Edition
+version=0.1.0
+author=Ling Lin
+start=scenes/battle.lscene
+window=1920x1080
+fps=120
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/battle.lscene

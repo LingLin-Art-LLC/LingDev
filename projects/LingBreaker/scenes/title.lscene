@@ -1,0 +1,10 @@
+lingdev-scene|v=1
+scene|name=Title|kind=2d|bg=656922|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=0|camy=-0.5|camz=8.4|camyaw=0|campitch=0.86|camzd=17|hud=|next=|music=assets/music/title.wav|grav=9|floor=0|ex=bg3d%3Dscenes/stage5.lscene;bgspin%3D0.05;bgzd%3D2|nextid=9
+node|id=1|kind=panel|name=Band|par=0|px=0|py=110|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=525592|src=|vis=1|lock=0|tag=|scr=|a=0.55|b=0|c=0|d=0|txt=|ex=|w=1280|h=200|anc=tc
+node|id=2|kind=label|name=LING BREAKER|par=0|px=0|py=130|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16740050|src=|vis=1|lock=0|tag=|scr=|a=84|b=0|c=0|d=0|txt=LING BREAKER|ex=|w=1280|h=92|anc=tc
+node|id=3|kind=label|name=a stellar 3-D brea|par=0|px=0|py=240|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7262975|src=|vis=1|lock=0|tag=|scr=|a=18|b=0|c=0|d=0|txt=a stellar 3-D breakout made with LingDev|ex=|w=1280|h=26|anc=tc
+node|id=4|kind=panel|name=Band|par=0|px=0|py=-40|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=525592|src=|vis=1|lock=0|tag=|scr=|a=0.55|b=0|c=0|d=0|txt=|ex=|w=1280|h=270|anc=bc
+node|id=5|kind=button|name=PLAY|par=0|px=0|py=-250|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15462655|src=|vis=1|lock=0|tag=|scr=set:newrun%3D1;goto:scenes/stage1.lscene|a=20|b=0|c=0|d=0|txt=PLAY|ex=style%3Dtext|w=320|h=44|anc=bc
+node|id=6|kind=button|name=STAGE SELECT|par=0|px=0|py=-196|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15462655|src=|vis=1|lock=0|tag=|scr=goto:scenes/select.lscene|a=20|b=0|c=0|d=0|txt=STAGE SELECT|ex=style%3Dtext|w=320|h=44|anc=bc
+node|id=7|kind=button|name=QUIT|par=0|px=0|py=-142|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15462655|src=|vis=1|lock=0|tag=|scr=quit|a=20|b=0|c=0|d=0|txt=QUIT|ex=style%3Dtext|w=320|h=44|anc=bc
+node|id=8|kind=label|name=mouse / A D / arro|par=0|px=0|py=-70|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=9871570|src=|vis=1|lock=0|tag=|scr=|a=14|b=0|c=0|d=0|txt=mouse / A D / arrows / stick move     click / SPACE launch + fire     P pause|ex=|w=1280|h=22|anc=bc

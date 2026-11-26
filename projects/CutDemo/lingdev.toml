@@ -1,0 +1,14 @@
+# LingDev project
+name=CutDemo
+title=CutDemo
+version=0.1.0
+author=
+start=scenes/intro.lscene
+window=1280x720
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/intro.lscene
+scene=scenes/level.lscene

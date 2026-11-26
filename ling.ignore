@@ -1,0 +1,16 @@
+# Kept out of `lingfu publish` and `lingfu seed` (one glob per line).
+# Your projects (and the large assets imported into them) stay local; the demos are rebuilt from
+# the sources in ling/ and assets/ by File > Open Demo.
+projects/
+screenshots/
+cache/
+dist/
+lingdev.log
+settings.txt
+ling/_probe*.ling
+*.pyc
+__pycache__/
+.autosave/
+.ling-build/
+# the dance remixes as mastered (~250 MB): the game ships the converted assets/music/dance/ copies
+assets/music/dance-ling/

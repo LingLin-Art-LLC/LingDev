@@ -1,0 +1,202 @@
+# rt_rpg_hud.ling - drawing the "rpg" mode's field (rt_rpg.ling): the paper-card characters, spirits, foes and
+# listening glows in the 3-D world, the backdrop, and the HUD (party strip, area card, prompts, toasts, fades).
+
+# ── drawing in the world (called from draw_scene_native) ─────────────────────
+fn rpg_skip_tag(tag) { return rpg_on() && l_has(["npc", "foe", "player", "spawn", "door", "event", "hum", "spirit"], tag) }
+fn rpg_shadow(x, z, r) { plat_tm_quad(0.0 - 2.0, x, 0.0 - 0.02, z, r, 0.0, 0.0, 0.0, 0.0, r * 0.55, 0.0, 0.5, 0.0, 0.0) }
+fn rpg_world_native() {
+    if !rpg_on() || st_get("rmv_on", 0.0) > 0.5 || bat_on() { return 0.0 }
+    bind t = st_get("game_t", 0.0)
+    bind at = st_get("rpg_anim_t", 0.0)
+    # followers on the breadcrumb trail
+    bind p = rpg_party()
+    bind k = len(p) - 1.0
+    while k >= 0.0 {
+        bind id = list_get(p, k)
+        bind spr = rpg_t("party", id, "sprite")
+        if id == rpg_lead() {
+            bind x = st_get("rpg_px", 0.0)
+            bind z = st_get("rpg_pz", 0.0)
+            rpg_shadow(x, z, 0.55)
+            rpg_draw_sprite3d(spr, sel(st_get("rpg_moving", 0.0) > 0.5, "walk", "idle"), at, x, 0.0, z, 3.1, st_get("rpg_face_vis", 1.0), c_rgb(255.0, 255.0, 255.0), 1.0)
+        } else {
+            bind order = sel(k > st_get("rp_lead", 0.0), k, k + 1.0)
+            bind ti = max(0.0, st_llen("rtr_x") - 1.0 - order * 5.0)
+            bind x = st_lget("rtr_x", ti)
+            bind z = st_lget("rtr_z", ti)
+            bind nx = st_lget("rtr_x", min(st_llen("rtr_x") - 1.0, ti + 1.0))
+            bind face = sel(nx >= x, 1.0, 0.0 - 1.0)
+            rpg_shadow(x, z, 0.5)
+            rpg_draw_sprite3d(spr, sel(st_get("rpg_moving", 0.0) > 0.5, "walk", "idle"), at + k * 0.21, x, 0.0, z, 2.95, face, c_rgb(255.0, 255.0, 255.0), 1.0)
+        }
+        bind k = k - 1.0
+    }
+    # npcs, spirits and foes
+    bind n = nd_count()
+    bind i = 0.0
+    while i < n {
+        bind tag = nd_get(i, "tag")
+        if nd_get(i, "vis") > 0.5 && (tag == "npc" || tag == "foe" || tag == "spirit") {
+            bind x = nd_get(i, "px")
+            bind z = nd_get(i, "pz")
+            bind spr = nd_ex(i, "sprite", "")
+            bind size = to_number(nd_ex(i, "size", sel(tag == "spirit", "3.8", "3.0")))
+            bind face = 1.0
+            bind anim = "idle"
+            bind y = 0.0
+            if tag == "npc" {
+                bind kk = l_index(st_lget_all("rnp_n"), i)
+                if kk >= 0.0 { bind face = st_lget("rnp_face", kk) }
+                if kk >= 0.0 && to_number(nd_ex(i, "walk", "0")) > 0.0 && (abs(st_lget("rnp_tx", kk) - x) + abs(st_lget("rnp_tz", kk) - z)) > 0.15 { bind anim = "walk" }
+            }
+            if tag == "foe" {
+                bind kk = l_index(st_lget_all("rfo_n"), i)
+                if kk >= 0.0 { bind face = st_lget("rfo_face", kk) }
+                bind anim = "walk"
+            }
+            if tag == "spirit" { bind y = 0.0 - 0.4 - sin(t * 1.2) * 0.15 }
+            if spr != "" {
+                rpg_shadow(x, z, size * 0.24)
+                rpg_draw_sprite3d(spr, anim, t + i * 0.37, x, y, z, size, face, c_rgb(255.0, 255.0, 255.0), 1.0)
+            }
+            if tag == "spirit" { plat_tm_billboard(0.0 - 1.0, x, y - size * 0.5, z + 0.05, size * 1.4, 0.0, c_rgb(255.0, 214.0, 120.0), 0.25 + 0.1 * sin(t * 2.0), 1.0) }
+        }
+        if nd_get(i, "vis") > 0.5 && tag == "shrine" {
+            plat_tm_billboard(0.0 - 1.0, nd_get(i, "px"), 0.0 - nd_get(i, "sy") * 2.0 - 0.6, nd_get(i, "pz"), 1.6 + sin(t * 2.0) * 0.2, 0.0, c_rgb(255.0, 190.0, 110.0), 0.55, 1.0)
+        }
+        if nd_get(i, "vis") > 0.5 && tag == "hollow" && rpg_hollow_open(i) {
+            bind hy = 0.0 - nd_get(i, "sy") * 2.0 - 0.5 - (t * 0.8 + i) % 1.5
+            plat_tm_billboard(0.0 - 1.0, nd_get(i, "px"), hy, nd_get(i, "pz"), 0.7, 0.0, rpg_note_col(nd_ex(i, "note", "")), 0.6, 1.0)
+        }
+        bind i = i + 1.0
+    }
+    # listening: hums of the lead's note glow through the world
+    bind l = st_get("rpg_listen", 0.0)
+    if l > 0.05 {
+        bind note = rpg_lead_note()
+        bind c = rpg_note_col(note)
+        bind i = 0.0
+        while i < st_llen("ri_n") {
+            bind hn = st_lget("ri_n", i)
+            if nd_get(hn, "tag") == "hum" && nd_ex(hn, "note", "") == note {
+                bind hx = nd_get(hn, "px")
+                bind hz = nd_get(hn, "pz")
+                bind r = (t * 1.2) % 1.0
+                plat_tm_billboard(0.0 - 1.0, hx, 0.0 - 0.8, hz, 1.2 + r * 3.0, 0.0, c, l * (1.0 - r) * 0.8, 1.0)
+                plat_tm_billboard(0.0 - 1.0, hx, 0.0 - 0.8, hz, 1.0, 0.0, c, l * 0.9, 1.0)
+            }
+            bind i = i + 1.0
+        }
+        plat_tm_billboard(0.0 - 1.0, st_get("rpg_px", 0.0), 0.0 - 1.1, st_get("rpg_pz", 0.0), 2.5 + sin(t * 3.0) * 0.3, 0.0, c, l * 0.35, 1.0)
+    }
+    return 0.0
+}
+fn rpg_backdrop(x, y, w, h) {
+    if !rpg_on() { return 0.0 }
+    bind img = st_get("rpg_backdrop", 0.0 - 1.0)
+    if img >= 0.0 { rpg_draw_cover(img, x, y, w, h, 1.0) }
+    return 0.0
+}
+# battles, movies and trials cover the whole view: the 3-D field need not be drawn under them
+fn rpg_covers_view() { return rpg_on() && (bat_on() || st_get("rmv_on", 0.0) > 0.5 || st_get("rtr_on", 0.0) > 0.5) }
+
+# ── HUD ──────────────────────────────────────────────────────────────────────
+fn rpg_hud(x, y, w, h) {
+    if !rpg_on() { return 0.0 }
+    bind s = h / 720.0
+    bind t = st_get("game_t", 0.0)
+    if st_get("rmv_on", 0.0) > 0.5 { rpg_movie_draw(x, y, w, h)  rpg_draw_fade(x, y, w, h)  return 0.0 }
+    if bat_on() {
+        bat_draw(x, y, w, h)
+        rpg_draw_toast(x, y, w, h, s)
+        return 0.0
+    }
+    if st_get("rtr_on", 0.0) > 0.5 { rpg_trial_draw(x, y, w, h)  rpg_draw_toast(x, y, w, h, s)  dlg_draw(x, y, w, h)  return 0.0 }
+    # listening vignette
+    bind l = st_get("rpg_listen", 0.0)
+    if l > 0.02 {
+        bind c = rpg_note_col(rpg_lead_note())
+        bind k = 0.0
+        while k < 6.0 {
+            bind m = (6.0 - k) * 14.0 * s
+            g_rect_a(x, y + k * 14.0 * s, w, 14.0 * s, rpg_c("ink"), l * 0.12 * (6.0 - k) / 6.0)
+            g_rect_a(x, y + h - (k + 1.0) * 14.0 * s, w, 14.0 * s, rpg_c("ink"), l * 0.12 * (6.0 - k) / 6.0)
+            bind k = k + 1.0
+        }
+        g_text_c(x + w * 0.5, y + 26.0 * s, 18.0 * s, c, "listening for " + rpg_note_name(rpg_lead_note()) + "  (" + rpg_note_phase(rpg_lead_note()) + ")")
+        if st_get("rpg_reveal_t", 0.0) > 0.0 {
+            bind rw = 220.0 * s
+            g_rect_a(x + (w - rw) * 0.5, y + 56.0 * s, rw, 6.0 * s, rpg_c("paper"), 0.5)
+            g_rect(x + (w - rw) * 0.5, y + 56.0 * s, rw * clampf(st_get("rpg_reveal_t", 0.0) / 1.4, 0.0, 1.0), 6.0 * s, c)
+        }
+    }
+    # party strip, top left
+    bind p = rpg_party()
+    bind k = 0.0
+    while k < len(p) {
+        bind id = list_get(p, k)
+        bind px = x + 16.0 * s + k * 200.0 * s
+        bind py = y + 14.0 * s
+        bind lead = id == rpg_lead()
+        g_rrect_a(px, py, 188.0 * s, 54.0 * s, 8.0 * s, rpg_c("paper"), 0.86)
+        if lead { g_rframe(px, py, 188.0 * s, 54.0 * s, 8.0 * s, rpg_note_col(rpg_pm_s(id, "note"))) }
+        bind img = rpg_portrait(rpg_t("party", id, "sprite"))
+        if img >= 0.0 { plat_image_draw(img, px + 4.0 * s, py + 4.0 * s, 46.0 * s, 46.0 * s) }
+        g_text(px + 56.0 * s, py + 6.0 * s, 15.0 * s, rpg_c("ink"), rpg_t("party", id, "name") + "  " + num_str(rpg_pm(id, "lv")))
+        g_disc(px + 172.0 * s, py + 14.0 * s, 7.0 * s, rpg_note_col(rpg_pm_s(id, "note")))
+        g_rect(px + 56.0 * s, py + 30.0 * s, 120.0 * s, 7.0 * s, rpg_c("paper2"))
+        g_rect(px + 56.0 * s, py + 30.0 * s, 120.0 * s * clampf(rpg_pm(id, "hp") / max(1.0, rpg_stat(id, "hp")), 0.0, 1.0), 7.0 * s, rpg_c("hp"))
+        g_rect(px + 56.0 * s, py + 41.0 * s, 120.0 * s, 5.0 * s, rpg_c("paper2"))
+        g_rect(px + 56.0 * s, py + 41.0 * s, 120.0 * s * clampf(rpg_pm(id, "br") / max(1.0, rpg_stat(id, "breath")), 0.0, 1.0), 5.0 * s, rpg_c("br"))
+        bind k = k + 1.0
+    }
+    # area title card
+    bind at = st_get("rpg_area_t", 0.0)
+    if at < 3.5 && st_get("rpg_area", "") != "" && st_get("rpg_overlay", "") == "" {
+        bind a = clampf(min(at * 2.0, (3.5 - at) * 1.5), 0.0, 1.0)
+        bind aw = g_text_w(30.0 * s, st_get("rpg_area", "")) + 80.0 * s
+        g_rrect_a(x + (w - aw) * 0.5, y + h * 0.16, aw, 56.0 * s, 8.0 * s, rpg_c("paper"), 0.9 * a)
+        g_rect_a(x + (w - aw) * 0.5 + 16.0 * s, y + h * 0.16 + 46.0 * s, aw - 32.0 * s, 2.0 * s, rpg_c("red"), a)
+        g_text_c(x + w * 0.5, y + h * 0.16 + 10.0 * s, 30.0 * s, rpg_c("ink"), st_get("rpg_area", ""))
+    }
+    # what you can do here
+    if !dlg_on() && st_get("rpg_overlay", "") == "" {
+        bind n = rpg_nearest()
+        if n >= 0.0 {
+            bind verb = rpg_verb(n)
+            if verb != "" {
+                bind sz = to_number(nd_ex(n, "size", "3.0"))
+                bind pp = cam_project(nd_get(n, "px"), 0.0 - sz - 0.4, nd_get(n, "pz"))
+                if cam_visible(list_get(pp, 2)) {
+                    bind lbl = "E  " + verb
+                    bind lw = g_text_w(16.0 * s, lbl) + 22.0 * s
+                    bind lx = x + list_get(pp, 0) - lw * 0.5
+                    bind ly = y + list_get(pp, 1) - 30.0 * s + sin(t * 4.0) * 3.0 * s
+                    g_rrect_a(lx, ly, lw, 28.0 * s, 6.0 * s, rpg_c("ink"), 0.8)
+                    g_text(lx + 11.0 * s, ly + 5.0 * s, 16.0 * s, rpg_c("paper"), lbl)
+                }
+            }
+        }
+        g_text_r(x + w - 16.0 * s, y + h - 26.0 * s, 13.0 * s, rpg_c("paper"), "WASD move   E talk / use   hold L listen   R switch lead   Tab menu")
+    }
+    dlg_draw(x, y, w, h)
+    rpg_overlay_draw(x, y, w, h)
+    rpg_draw_toast(x, y, w, h, s)
+    rpg_draw_fade(x, y, w, h)
+    return 0.0
+}
+fn rpg_draw_toast(x, y, w, h, s) {
+    bind tt = st_get("rpg_toast_t", 9.0)
+    if st_get("rpg_toast", "") == "" || tt > 3.2 { return 0.0 }
+    bind a = clampf(min(tt * 4.0, (3.2 - tt) * 2.0), 0.0, 1.0)
+    bind txt = st_get("rpg_toast", "")
+    bind tw = g_text_w(18.0 * s, txt) + 44.0 * s
+    bind ty = y + h * 0.3
+    g_rrect_a(x + (w - tw) * 0.5, ty, tw, 40.0 * s, 8.0 * s, rpg_c("ink"), 0.82 * a)
+    g_text_c(x + w * 0.5, ty + 10.0 * s, 18.0 * s, rpg_c("paper"), txt)
+    return 0.0
+}
+fn rpg_draw_fade(x, y, w, h) {
+    bind f = st_get("rpg_fade", 0.0)
+    if f > 0.01 { g_rect_a(x, y, w, h, rpg_c("ink"), f) }
+}

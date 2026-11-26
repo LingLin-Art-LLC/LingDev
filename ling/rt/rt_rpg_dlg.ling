@@ -1,0 +1,548 @@
+# rt_rpg_dlg.ling - branching dialogue for the "rpg" mode: the .ldlg format (GDD 8.4), a typewriter box
+# with portraits, choices, flags and actions, voiced lines from assets/vo/manifest.txt (TopiTTS renders,
+# GDD 9) and per-character "voice beeps" when a line has no audio yet.
+#
+#   @Lin    = LingLin | british_rp | a calm, curious young musician | hz=198 | portrait=lin
+#   == temple_gate
+#   Keeper [weary]: The bell hasn't rung in forty days. / Forty.     #id=tg_01
+#   ~ The wind moves through the empty bell tower.                   (narration)
+#   ? "Ask about the tomb" -> temple_tomb   if flag:heard_hum
+#   ! set:met_keeper=1; give:pine_tea=2
+#   -> temple_more  if !flag:met_keeper
+#   -> end
+#
+# VO marks pass through to TopiTTS and are hidden here: *emphasis* _de-accent_ / // word{ton=rrise}.
+# Colour marks are shown: {n}Name{/} {p}Place{/} {i}Item{/}.
+
+fn dlg_on() { return st_get("rd_on", 0.0) > 0.5 }
+
+# ── parsing ──────────────────────────────────────────────────────────────────
+fn dlg_push(file, k, a, b, c, d) {
+    st_lpush("dl." + file + ".k", k)
+    st_lpush("dl." + file + ".a", a)
+    st_lpush("dl." + file + ".b", b)
+    st_lpush("dl." + file + ".c", c)
+    st_lpush("dl." + file + ".d", d)
+}
+fn dlg_load(file) {
+    if st_get("dlf." + file, 0.0) > 0.5 { return true }
+    bind txt = plat_read(game_path("dialogue/" + file + ".ldlg"))
+    if txt == "" { return false }
+    st_set("dlf." + file, 1.0)
+    bind lists = ["k", "a", "b", "c", "d"]
+    bind i = 0.0
+    while i < 5.0 {
+        st_lclear("dl." + file + "." + list_get(lists, i))
+        bind i = i + 1.0
+    }
+    bind lines = str_split(txt, "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(str_replace(list_get(lines, i), "\r", ""))
+        if ln == "" || str_starts_with(ln, "#") || str_starts_with(ln, "//") { }
+        else if str_starts_with(ln, "@") { dlg_parse_cast(ln) }
+        else if str_starts_with(ln, "==") {
+            dlg_push(file, "end", "", "", "", "")
+            st_set("dn." + file + "." + str_trim(str_slice(ln, 2.0, str_len(ln) - 2.0)), st_llen("dl." + file + ".k") + 1.0)
+        }
+        else if str_starts_with(ln, "?") { dlg_parse_choice(file, ln) }
+        else if str_starts_with(ln, "!") { dlg_push(file, "act", str_trim(str_slice(ln, 1.0, str_len(ln) - 1.0)), "", "", "") }
+        else if str_starts_with(ln, "->") {
+            bind rest = str_trim(str_slice(ln, 2.0, str_len(ln) - 2.0))
+            bind cond = ""
+            bind fi = str_find(rest, " if ")
+            if fi > 0.0 {
+                bind cond = str_trim(str_slice(rest, fi + 4.0, str_len(rest) - fi - 4.0))
+                bind rest = str_trim(str_slice(rest, 0.0, fi))
+            }
+            dlg_push(file, "jump", rest, cond, "", "")
+        }
+        else if str_starts_with(ln, "~") { dlg_push(file, "say", "", "", dlg_strip_id(str_trim(str_slice(ln, 1.0, str_len(ln) - 1.0))), dlg_line_id(ln)) }
+        else {
+            bind ci = str_find(ln, ":")
+            # a style may hold a colon of its own ([menacing:0.5]): the speaker ends after the "]"
+            bind lb = str_find(ln, "[")
+            bind rb = str_find(ln, "]")
+            if lb >= 0.0 && rb > lb && lb < ci {
+                bind after = str_find(str_slice(ln, rb, str_len(ln) - rb), ":")
+                bind ci = sel(after >= 0.0, rb + after, 0.0 - 1.0)
+            }
+            if ci > 0.0 {
+                bind head = str_trim(str_slice(ln, 0.0, ci))
+                bind body = str_trim(str_slice(ln, ci + 1.0, str_len(ln) - ci - 1.0))
+                bind style = ""
+                bind bi = str_find(head, "[")
+                if bi > 0.0 {
+                    bind style = str_replace(str_slice(head, bi + 1.0, str_len(head) - bi - 1.0), "]", "")
+                    bind head = str_trim(str_slice(head, 0.0, bi))
+                }
+                dlg_push(file, "say", head, style, dlg_strip_id(body), dlg_line_id(body))
+            }
+        }
+        bind i = i + 1.0
+    }
+    dlg_push(file, "end", "", "", "", "")
+    return true
+}
+fn dlg_line_id(s) {
+    bind i = str_find(s, "#id=")
+    if i < 0.0 { return "" }
+    return str_trim(str_slice(s, i + 4.0, str_len(s) - i - 4.0))
+}
+fn dlg_strip_id(s) {
+    bind i = str_find(s, "#id=")
+    if i < 0.0 { return s }
+    return str_trim(str_slice(s, 0.0, i))
+}
+# @Who = model | accent | persona | hz=198 | portrait=lin
+fn dlg_parse_cast(ln) {
+    bind eq = str_find(ln, "=")
+    if eq < 0.0 { return 0.0 }
+    bind who = str_trim(str_slice(ln, 1.0, eq - 1.0))
+    bind f = str_split(str_slice(ln, eq + 1.0, str_len(ln) - eq - 1.0), "|")
+    st_set("dc." + who + ".voice", str_trim(list_get(f, 0)))
+    bind i = 1.0
+    while i < len(f) {
+        bind part = str_trim(list_get(f, i))
+        bind pe = str_find(part, "=")
+        if pe > 0.0 { st_set("dc." + who + "." + str_trim(str_slice(part, 0.0, pe)), str_trim(str_slice(part, pe + 1.0, str_len(part) - pe - 1.0))) }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+# ? "text" -> node [if cond]
+fn dlg_parse_choice(file, ln) {
+    bind q0 = str_find(ln, "\"")
+    bind rest = str_slice(ln, q0 + 1.0, str_len(ln) - q0 - 1.0)
+    bind q1 = str_find(rest, "\"")
+    if q0 < 0.0 || q1 < 0.0 { return 0.0 }
+    bind label = str_slice(rest, 0.0, q1)
+    bind tail = str_slice(rest, q1 + 1.0, str_len(rest) - q1 - 1.0)
+    bind ai = str_find(tail, "->")
+    bind target = ""
+    bind cond = ""
+    if ai >= 0.0 {
+        bind target = str_trim(str_slice(tail, ai + 2.0, str_len(tail) - ai - 2.0))
+        bind fi = str_find(target, " if ")
+        if fi > 0.0 {
+            bind cond = str_trim(str_slice(target, fi + 4.0, str_len(target) - fi - 4.0))
+            bind target = str_trim(str_slice(target, 0.0, fi))
+        }
+    }
+    dlg_push(file, "choice", label, target, cond, "")
+    return 0.0
+}
+
+# ── running ──────────────────────────────────────────────────────────────────
+fn dlg_get(file, col, i) { return st_lget("dl." + file + "." + col, i) }
+# "file.node" or "node" (in the scene's dialogue file)
+fn dlg_start(ref) {
+    bind file = st_get("rpg_dlg_file", "")
+    bind node = ref
+    bind di = str_find(ref, ".")
+    if di > 0.0 {
+        bind file = str_slice(ref, 0.0, di)
+        bind node = str_slice(ref, di + 1.0, str_len(ref) - di - 1.0)
+    }
+    if !dlg_load(file) {
+        rpg_toast("(no dialogue file " + file + ")")
+        return false
+    }
+    bind at = st_get("dn." + file + "." + node, 0.0)
+    if at < 0.5 {
+        rpg_toast("(no dialogue node " + node + ")")
+        return false
+    }
+    st_set("rd_on", 1.0)
+    st_set("rd_file", file)
+    st_set("rd_pc", at - 1.0)
+    st_set("rd_t", 0.0)
+    rpg_sfx_p("blip", 0.4, 1.4)
+    dlg_step()
+    return true
+}
+fn dlg_close() {
+    st_set("rd_on", 0.0)
+    dlg_vo_stop()
+    st_set("rd_choices", [])
+    rpg_run_deferred()
+}
+fn dlg_vo_stop() {
+    bind v = st_get("rd_voice", 0.0 - 1.0)
+    if v >= 0.0 && plat_has_audio() { plat_sample_stop(v) }
+    st_set("rd_voice", 0.0 - 1.0)
+    st_set("rpg_duck", 0.0)
+}
+fn dlg_step() {
+    dlg_vo_stop()
+    bind file = st_get("rd_file", "")
+    bind n = st_llen("dl." + file + ".k")
+    bind guard = 0.0
+    while guard < 200.0 {
+        bind pc = st_get("rd_pc", 0.0)
+        if pc >= n { dlg_close()  return 0.0 }
+        bind k = dlg_get(file, "k", pc)
+        if k == "end" { dlg_close()  return 0.0 }
+        if k == "say" {
+            dlg_say(dlg_get(file, "a", pc), dlg_get(file, "b", pc), dlg_get(file, "c", pc), dlg_get(file, "d", pc))
+            st_set("rd_pc", pc + 1.0)
+            return 0.0
+        }
+        if k == "act" {
+            st_set("rd_pc", pc + 1.0)
+            rpg_do(dlg_get(file, "a", pc))
+            if !dlg_on() { return 0.0 }
+        }
+        else if k == "jump" {
+            bind target = dlg_get(file, "a", pc)
+            if rpg_cond(dlg_get(file, "b", pc)) {
+                if target == "end" { dlg_close()  return 0.0 }
+                bind at = st_get("dn." + file + "." + target, 0.0)
+                if at < 0.5 { dlg_close()  return 0.0 }
+                st_set("rd_pc", at - 1.0)
+            } else { st_set("rd_pc", pc + 1.0) }
+        }
+        else if k == "choice" {
+            bind labels = []
+            bind targets = []
+            bind p = pc
+            while p < n && dlg_get(file, "k", p) == "choice" {
+                if rpg_cond(dlg_get(file, "c", p)) {
+                    bind labels = list_push(labels, dlg_get(file, "a", p))
+                    bind targets = list_push(targets, dlg_get(file, "b", p))
+                }
+                bind p = p + 1.0
+            }
+            st_set("rd_pc", p)
+            if len(labels) > 0.5 {
+                st_set("rd_choices", labels)
+                st_set("rd_targets", targets)
+                st_set("rd_sel", 0.0)
+                st_set("rd_choice_t", 0.0)
+                return 0.0
+            }
+        }
+        else { st_set("rd_pc", pc + 1.0) }
+        bind guard = guard + 1.0
+    }
+    dlg_close()
+    return 0.0
+}
+fn dlg_pick(i) {
+    bind targets = st_get("rd_targets", [])
+    if i < 0.0 || i >= len(targets) { return 0.0 }
+    bind target = list_get(targets, i)
+    st_set("rd_choices", [])
+    rpg_sfx("confirm")
+    if target == "" || target == "end" { dlg_close()  return 0.0 }
+    bind file = st_get("rd_file", "")
+    bind at = st_get("dn." + file + "." + target, 0.0)
+    if at < 0.5 { dlg_close()  return 0.0 }
+    st_set("rd_pc", at - 1.0)
+    dlg_step()
+    return 0.0
+}
+fn dlg_say(who, style, text, id) {
+    st_set("rd_who", who)
+    st_set("rd_style", style)
+    st_set("rd_text", dlg_clean(rpg_subst(text)))
+    st_set("rd_id", id)
+    st_set("rd_shown", 0.0)
+    st_set("rd_t", 0.0)
+    st_set("rd_choices", [])
+    bind total = dlg_visible_len(st_get("rd_text", ""))
+    st_set("rd_total", total)
+    st_set("rd_speed", 42.0)
+    st_set("rd_blip_at", 0.0)
+    # voiced: pace the typing on the clip, word by word when TopiTTS's timings came with it
+    st_lclear("rd_ws")
+    st_lclear("rd_we")
+    bind dur = vo_play(id)
+    if dur > 0.2 {
+        st_set("rd_speed", max(12.0, total / (dur * 0.9)))
+        vo_words(id)
+    }
+    # the portrait: cast field portrait=, else the speaker's name in lower case
+    bind pt = st_get("dc." + who + ".portrait", str_lower(who))
+    st_set("rd_portrait", pt)
+}
+# {$gold} and friends in dialogue text
+fn rpg_subst(s) {
+    bind s = str_replace(s, "{$gold}", num_str(rpg_gold()))
+    bind s = str_replace(s, "{$lead}", rpg_t("party", rpg_lead(), "name"))
+    bind s = str_replace(s, "{$note}", rpg_note_name(rpg_lead_note()))
+    return s
+}
+# drop the TopiTTS marks, keep the colour marks
+fn dlg_clean(s) {
+    bind out = ""
+    bind i = 0.0
+    bind n = str_len(s)
+    while i < n {
+        bind ch = substr(s, i, 1.0)
+        if ch == "{" {
+            bind close = str_find(str_slice(s, i, n - i), "}")
+            if close < 0.0 { bind i = n }
+            else {
+                bind tag = str_slice(s, i, close + 1.0)
+                if tag == "{n}" || tag == "{p}" || tag == "{i}" || tag == "{/}" { bind out = out + tag }
+                bind i = i + close + 1.0
+            }
+        } else if ch == "*" || ch == "_" {
+            bind i = i + 1.0
+        } else if ch == "/" {
+            bind i = i + 1.0
+            if i < n && substr(s, i, 1.0) == "/" { bind i = i + 1.0 }
+            # "a / b" -> "a b": swallow the space after
+            if i < n && substr(s, i, 1.0) == " " && str_ends_with(out, " ") { bind i = i + 1.0 }
+        } else {
+            bind out = out + ch
+            bind i = i + 1.0
+        }
+    }
+    return str_trim(out)
+}
+fn dlg_visible_len(s) {
+    bind t = str_replace(s, "{n}", "")
+    bind t = str_replace(t, "{p}", "")
+    bind t = str_replace(t, "{i}", "")
+    bind t = str_replace(t, "{/}", "")
+    return str_len(t)
+}
+fn dlg_speaker_hz(who) {
+    bind hz = st_get("dc." + who + ".hz", "")
+    if hz != "" { return to_number(hz) }
+    bind id = str_lower(who)
+    if rpg_t("party", id, "hz") != "" { return rpg_tn("party", id, "hz") }
+    if who == "" { return 150.0 }
+    return 210.0
+}
+
+fn dlg_update(dt) {
+    st_set("rd_t", st_get("rd_t", 0.0) + dt)
+    bind choices = st_get("rd_choices", [])
+    if len(choices) > 0.5 {
+        st_set("rd_choice_t", st_get("rd_choice_t", 0.0) + dt)
+        bind s = st_get("rd_sel", 0.0)
+        if rpg_dir_pressed("up") { bind s = s - 1.0  rpg_sfx("select") }
+        if rpg_dir_pressed("down") { bind s = s + 1.0  rpg_sfx("select") }
+        if s < 0.0 { bind s = len(choices) - 1.0 }
+        if s >= len(choices) { bind s = 0.0 }
+        st_set("rd_sel", s)
+        if rpg_ok() && st_get("rd_choice_t", 0.0) > 0.15 { dlg_pick(s) }
+        return 0.0
+    }
+    bind total = st_get("rd_total", 0.0)
+    bind shown = st_get("rd_shown", 0.0)
+    if shown < total {
+        bind shown = min(total, shown + st_get("rd_speed", 40.0) * dt)
+        bind synced = vo_words_progress(st_get("rd_t", 0.0))
+        if synced >= 0.0 { bind shown = max(st_get("rd_shown", 0.0), min(total, synced * total)) }
+        st_set("rd_shown", shown)
+        # voice beeps when the line has no audio
+        if st_get("rd_voice", 0.0 - 1.0) < 0.0 && shown >= st_get("rd_blip_at", 0.0) {
+            st_set("rd_blip_at", st_get("rd_blip_at", 0.0) + 2.6)
+            bind hz = dlg_speaker_hz(st_get("rd_who", ""))
+            rpg_sfx_p("blip", 0.22, hz / 440.0 * (0.94 + rand() * 0.12))
+        }
+        if rpg_ok() && st_get("rd_t", 0.0) > 0.08 { st_set("rd_shown", total) }
+        return 0.0
+    }
+    if rpg_ok() && st_get("rd_t", 0.0) > 0.12 {
+        rpg_sfx_p("blip", 0.3, 1.6)
+        dlg_step()
+    }
+    return 0.0
+}
+
+# ── drawing ──────────────────────────────────────────────────────────────────
+fn dlg_mark_col(tag) {
+    if tag == "{n}" { return rpg_c("red") }
+    if tag == "{p}" { return c_rgb(40.0, 110.0, 160.0) }
+    if tag == "{i}" { return c_rgb(170.0, 110.0, 20.0) }
+    return rpg_c("ink")
+}
+# word-wrapped, coloured text showing only the first `limit` visible characters; returns the height
+fn dlg_text_box(x, y, w, size, s, limit, base) {
+    bind words = str_split(s, " ")
+    bind cx = x
+    bind cy = y
+    bind col = base
+    bind shown = 0.0
+    bind lh = size * 1.45
+    bind sp = g_text_w(size, " ")
+    bind i = 0.0
+    while i < len(words) {
+        bind wd = list_get(words, i)
+        # colour tags inside the word
+        bind plain = str_replace(str_replace(str_replace(str_replace(wd, "{n}", ""), "{p}", ""), "{i}", ""), "{/}", "")
+        bind ww = g_text_w(size, plain)
+        if cx > x && cx + ww > x + w {
+            bind cx = x
+            bind cy = cy + lh
+        }
+        # draw piece by piece
+        bind rest = wd
+        bind guard = 0.0
+        while rest != "" && guard < 12.0 {
+            bind ti = str_find(rest, "{")
+            bind piece = rest
+            bind tag = ""
+            if ti == 0.0 && str_len(rest) >= 3.0 {
+                bind tag = str_slice(rest, 0.0, 3.0)
+                bind piece = ""
+                bind rest = str_slice(rest, 3.0, str_len(rest) - 3.0)
+                bind col = sel(tag == "{/}", base, dlg_mark_col(tag))
+            } else if ti > 0.0 {
+                bind piece = str_slice(rest, 0.0, ti)
+                bind rest = str_slice(rest, ti, str_len(rest) - ti)
+            } else {
+                bind rest = ""
+            }
+            if piece != "" {
+                bind room = limit - shown
+                if room > 0.0 {
+                    bind vis = piece
+                    if str_len(piece) > room { bind vis = str_slice(piece, 0.0, floor(room)) }
+                    g_text(cx, cy, size, col, vis)
+                }
+                bind shown = shown + str_len(piece)
+                bind cx = cx + g_text_w(size, piece)
+            }
+            bind guard = guard + 1.0
+        }
+        bind cx = cx + sp
+        bind shown = shown + 1.0
+        bind i = i + 1.0
+    }
+    return cy + lh - y
+}
+fn rpg_panel(x, y, w, h, a) {
+    g_rrect_a(x + 4.0, y + 5.0, w, h, 10.0, c_rgb(0.0, 0.0, 0.0), 0.25 * a)
+    g_rrect_a(x, y, w, h, 10.0, rpg_c("paper"), 0.96 * a)
+    g_rframe(x + 4.0, y + 4.0, w - 8.0, h - 8.0, 7.0, rpg_c("ink2"))
+}
+fn dlg_draw(x, y, w, h) {
+    if !dlg_on() { return 0.0 }
+    bind s = h / 720.0
+    bind bw = min(w - 40.0 * s, 1000.0 * s)
+    bind bh = 170.0 * s
+    bind bx = x + (w - bw) * 0.5
+    bind by = y + h - bh - 24.0 * s
+    bind who = st_get("rd_who", "")
+    # portrait above the left end of the box, bobbing while it speaks
+    bind img = sel(who == "", 0.0 - 1.0, rpg_portrait(st_get("rd_portrait", "")))
+    bind talking = st_get("rd_shown", 0.0) < st_get("rd_total", 0.0)
+    if img >= 0.0 {
+        bind ps = 220.0 * s
+        bind bob = sel(talking, abs(sin(st_get("rd_t", 0.0) * 14.0)) * 4.0 * s, 0.0)
+        g_rrect_a(bx + 10.0 * s, by - ps + 30.0 * s, ps, ps, 14.0 * s, rpg_c("paper2"), 0.9)
+        plat_image_draw(img, bx + 10.0 * s, by - ps + 30.0 * s - bob, ps, ps)
+    }
+    rpg_panel(bx, by, bw, bh, 1.0)
+    bind tx = bx + 32.0 * s
+    if who != "" {
+        bind nw = g_text_w(20.0 * s, who) + 30.0 * s
+        bind nx = bx + sel(img >= 0.0, 240.0 * s, 24.0 * s)
+        g_rrect(nx, by - 18.0 * s, nw, 34.0 * s, 6.0 * s, rpg_c("red"))
+        g_text(nx + 15.0 * s, by - 12.0 * s, 20.0 * s, rpg_c("paper"), who)
+    }
+    bind size = 22.0 * s
+    bind base = sel(who == "", rpg_c("ink2"), rpg_c("ink"))
+    dlg_text_box(tx, by + 30.0 * s, bw - 64.0 * s, size, st_get("rd_text", ""), st_get("rd_shown", 0.0), base)
+    if !talking && len(st_get("rd_choices", [])) < 0.5 {
+        bind ay = by + bh - 26.0 * s + sin(st_get("game_t", 0.0) * 6.0) * 3.0 * s
+        g_tri(bx + bw - 40.0 * s, ay, bx + bw - 24.0 * s, ay, bx + bw - 32.0 * s, ay + 9.0 * s, rpg_c("red"))
+    }
+    # choices: a column above the right end of the box
+    bind choices = st_get("rd_choices", [])
+    if len(choices) > 0.5 {
+        bind cw = 0.0
+        bind i = 0.0
+        while i < len(choices) {
+            bind cw = max(cw, g_text_w(20.0 * s, list_get(choices, i)))
+            bind i = i + 1.0
+        }
+        bind cw = cw + 70.0 * s
+        bind ch = len(choices) * 40.0 * s + 20.0 * s
+        bind cx = bx + bw - cw
+        bind cy = by - ch - 26.0 * s
+        rpg_panel(cx, cy, cw, ch, 1.0)
+        bind i = 0.0
+        while i < len(choices) {
+            bind ry = cy + 10.0 * s + i * 40.0 * s
+            if i == st_get("rd_sel", 0.0) {
+                g_rrect_a(cx + 10.0 * s, ry + 2.0 * s, cw - 20.0 * s, 36.0 * s, 6.0 * s, rpg_c("red"), 0.15)
+                g_disc(cx + 26.0 * s, ry + 20.0 * s, 5.0 * s, rpg_c("red"))
+            }
+            g_text(cx + 42.0 * s, ry + 8.0 * s, 20.0 * s, rpg_c("ink"), list_get(choices, i))
+            bind i = i + 1.0
+        }
+    }
+    return 0.0
+}
+
+# ── voice-over: assets/vo/manifest.txt  id=vo/<scene>/<id>.wav|seconds  (GDD 9.3) ──
+fn vo_manifest() {
+    if st_get("vo_loaded", 0.0) > 0.5 { return 0.0 }
+    st_set("vo_loaded", 1.0)
+    bind lines = str_split(plat_read(game_path("assets/vo/manifest.txt")), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        bind eq = str_find(ln, "=")
+        if eq > 0.0 && !str_starts_with(ln, "#") {
+            bind f = str_split(str_slice(ln, eq + 1.0, str_len(ln) - eq - 1.0), "|")
+            st_set("vo." + str_slice(ln, 0.0, eq), "assets/" + list_get(f, 0))
+            if len(f) > 1.0 { st_set("vod." + str_slice(ln, 0.0, eq), to_number(list_get(f, 1))) }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+# the take's word timings (assets/vo/<file>/<id>.words: start|end|word) into rd_ws / rd_we
+fn vo_words(id) {
+    bind p = str_replace(st_get("vo." + id, ""), ".wav", ".words")
+    if p == "" { return 0.0 }
+    bind rows = str_split(plat_read(game_path(p)), "\n")
+    bind i = 0
+    while i < len(rows) {
+        bind f = str_split(list_get(rows, i), "|")
+        if len(f) >= 2.0 {
+            st_lpush("rd_ws", to_number(list_get(f, 0)))
+            st_lpush("rd_we", to_number(list_get(f, 1)))
+        }
+        bind i = i + 1.0
+    }
+    return st_llen("rd_ws")
+}
+# how far through the line the voice is (0..1) by its words, or -1 without timings
+fn vo_words_progress(t) {
+    bind n = st_llen("rd_ws")
+    if n < 0.5 { return 0.0 - 1.0 }
+    bind k = 0.0
+    while k < n && st_lget("rd_ws", k) <= t { bind k = k + 1.0 }
+    if k < 0.5 { return 0.0 }
+    bind s0 = st_lget("rd_ws", k - 1.0)
+    bind e0 = st_lget("rd_we", k - 1.0)
+    bind frac = clampf((t - s0) / max(0.05, e0 - s0), 0.0, 1.0)
+    return clampf((k - 1.0 + frac) / n, 0.0, 1.0)
+}
+# play a voiced line; returns its length in seconds, 0 when the line has no audio
+fn vo_play(id) {
+    if id == "" || !plat_has_audio() { return 0.0 }
+    vo_manifest()
+    bind p = st_get("vo." + id, "")
+    if p == "" { return 0.0 }
+    bind sid = st_get("vos." + id, 0.0 - 2.0)
+    if sid < 0.0 - 1.5 {
+        bind sid = plat_sample_load(game_path(p))
+        st_set("vos." + id, sid)
+    }
+    if sid < 0.0 { return 0.0 }
+    st_set("rd_voice", plat_sample_play_flat(sid, 1.0, 0.0))
+    st_set("rpg_duck", 1.0)
+    bind d = st_get("vod." + id, 0.0)
+    if d <= 0.0 { bind d = plat_sample_duration(sid) }
+    return d
+}

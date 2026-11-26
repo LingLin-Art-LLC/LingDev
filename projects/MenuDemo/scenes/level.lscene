@@ -1,0 +1,16 @@
+lingdev-scene|v=1
+scene|name=Level|kind=3d|bg=526603|fps=30|len=2|cw=1280|ch=720|amb=0.25|camx=0|camy=-1|camz=0|camyaw=0.6|campitch=0.42|camzd=16|hud=|next=|music=|grav=9|floor=0|ex=|nextid=10
+node|id=1|kind=plane|name=Ground|par=0|px=0|py=0|pz=0|rx=0|ry=0|rz=0|sx=16|sy=0.02|sz=16|col=2763826|src=|vis=1|lock=0|tag=solid|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=2|kind=light|name=Sun|par=0|px=4|py=-8|pz=-4|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16773836|src=|vis=1|lock=0|tag=|scr=|a=2.5|b=16|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=3|kind=camera|name=Camera|par=0|px=0|py=-3|pz=-8|rx=0.25|ry=0|rz=0|sx=1|sy=1|sz=1|col=3910379|src=|vis=1|lock=0|tag=|scr=|a=2|b=2|c=0|d=9|txt=Player|ex=|w=160|h=40|anc=tl
+node|id=4|kind=spawn|name=Spawn|par=0|px=0|py=0|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=4573296|src=|vis=1|lock=0|tag=player|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=5|kind=actor|name=Player|par=0|px=0|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.45|sy=1|sz=0.45|col=16225310|src=|vis=1|lock=0|tag=player|scr=player|a=0|b=1|c=1|d=6|txt=|ex=|w=160|h=40|anc=tl
+node|id=6|kind=box|name=Crate|par=0|px=4|py=-1|pz=3|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=3910379|src=|vis=1|lock=0|tag=solid|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=7|kind=box|name=Wall|par=0|px=-6|py=-1.5|pz=-5|rx=0|ry=0|rz=0|sx=4|sy=1.5|sz=0.5|col=4875480|src=|vis=1|lock=0|tag=solid|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=8|kind=sphere|name=Orb|par=0|px=-3|py=-2.5|pz=4|rx=0|ry=0|rz=0|sx=0.6|sy=0.6|sz=0.6|col=15551031|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=9|kind=trigger|name=Goal|par=0|px=8|py=-1|pz=-8|rx=0|ry=0|rz=0|sx=2|sy=1.5|sz=2|col=10114006|src=|vis=1|lock=0|tag=goal|scr=|a=1|b=0|c=0|d=0|txt=say:You found the goal!|ex=|w=160|h=40|anc=tl
+key|n=8|p=py|t=0|v=-2.5|e=linear
+key|n=8|p=py|t=1|v=-3.5|e=sine_in_out
+key|n=8|p=py|t=2|v=-2.5|e=sine_in_out
+key|n=8|p=ry|t=0|v=0|e=linear
+key|n=8|p=ry|t=2|v=6.2832|e=linear

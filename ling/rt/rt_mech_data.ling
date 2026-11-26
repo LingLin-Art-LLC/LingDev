@@ -1,0 +1,392 @@
+# rt_mech_data.ling - LingMecha ("mecha" mode): tables, unit fields, input devices, sound, profile.
+# A unit is one mech: 0 and 1 in a duel. Fields live in st as "m<u>.<key>" (mg / mgs / ms).
+
+fn mch_on() { return st_get("mch_on", 0.0) > 0.5 }
+fn mch_scr() { return st_get("mch_scr", "") }
+
+# ── unit fields ──────────────────────────────────────────────────────────────
+fn mk_(u, k) { return "m" + num_str(u) + "." + k }
+fn mg(u, k) { return st_get("m" + num_str(u) + "." + k, 0.0) }
+fn mgs(u, k) { return st_get("m" + num_str(u) + "." + k, "") }
+fn ms(u, k, v) { st_set("m" + num_str(u) + "." + k, v) }
+fn madd(u, k, v) { st_set("m" + num_str(u) + "." + k, st_get("m" + num_str(u) + "." + k, 0.0) + v) }
+fn mfoe(u) { return 1.0 - u }
+
+# ── tables: data/<name>.txt, "a | b | c" rows, # comments ──────────────────────
+fn mch_tbl_cols(name) {
+    if name == "mechs" { return ["id", "name", "pilot", "ctrl", "hp", "speed", "turn", "dash", "jump", "scale", "col", "lw", "cw", "rw", "abil", "style", "blurb"] }
+    if name == "weapons" { return ["mech", "slot", "kind", "dmg", "cost", "regen", "spd", "home", "size", "extra"] }
+    if name == "stages" { return ["id", "name", "scene", "music", "brief"] }
+    return []
+}
+fn mch_tbl_load_all() {
+    if st_get("mch_tbl_ok", 0.0) > 0.5 { return 0.0 }
+    st_set("mch_tbl_ok", 1.0)
+    mch_tbl_load("mechs")
+    mch_tbl_load("weapons")
+    mch_tbl_load("stages")
+}
+fn mch_tbl_load(name) {
+    bind cols = mch_tbl_cols(name)
+    bind txt = plat_read(game_path("data/" + name + ".txt"))
+    bind lines = str_split(txt, "\n")
+    bind ids = list_new()
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        if ln != "" && !str_starts_with(ln, "#") {
+            bind f = str_split(ln, "|")
+            bind id = str_trim(list_get(f, 0))
+            if name == "weapons" { bind id = id + "." + str_trim(list_get(f, 1)) }
+            bind ids = list_push(ids, id)
+            bind c = 0.0
+            while c < len(cols) {
+                bind v = ""
+                if c < len(f) { bind v = str_trim(list_get(f, c)) }
+                st_set("MT." + name + "." + id + "." + list_get(cols, c), v)
+                bind c = c + 1.0
+            }
+            # weapons: extra "k=v,k=v" -> MW.<mech>.<slot>.<k>
+            if name == "weapons" && len(f) > 9.0 {
+                bind ex = str_split(str_trim(list_get(f, 9)), ",")
+                bind e = 0.0
+                while e < len(ex) {
+                    bind kv = str_split(str_trim(list_get(ex, e)), "=")
+                    if len(kv) > 1.5 { st_set("MW." + id + "." + str_trim(list_get(kv, 0)), to_number(str_trim(list_get(kv, 1)))) }
+                    bind e = e + 1.0
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    st_set("MT." + name + "._ids", ids)
+}
+fn mch_t(tbl, id, col) { return st_get("MT." + tbl + "." + id + "." + col, "") }
+fn mch_tn(tbl, id, col) {
+    bind v = mch_t(tbl, id, col)
+    if v == "" { return 0.0 }
+    return to_number(v)
+}
+fn mch_ids(tbl) { return st_get("MT." + tbl + "._ids", []) }
+# the roster in select order (the boss joins once Arcade is cleared)
+fn mch_roster() {
+    bind r = ["sol", "petal", "tide", "moth", "wolf", "kal", "mag", "zep"]
+    if mch_prof("boss_open", 0.0) > 0.5 { bind r = list_push(r, "rainbo") }
+    return r
+}
+fn mch_col(s) {
+    bind p = str_split(s, ",")
+    if len(p) < 3.0 { return c_rgb(255.0, 255.0, 255.0) }
+    return c_rgb(to_number(list_get(p, 0)), to_number(list_get(p, 1)), to_number(list_get(p, 2)))
+}
+fn mch_mcol(id) { return mch_col(mch_t("mechs", id, "col")) }
+fn mch_name(id) { return mch_t("mechs", id, "name") }
+fn mch_ctrl(id) { return mch_t("mechs", id, "ctrl") }
+# weapon numbers: slot "L" "R" "C"
+fn mw(id, slot, k) { return mch_tn("weapons", id + "." + slot, k) }
+fn mws(id, slot, k) { return mch_t("weapons", id + "." + slot, k) }
+fn mwx(id, slot, k, d) { return st_get("MW." + id + "." + slot + "." + k, d) }
+
+# ── profile: %APPDATA%/LingMecha/profile.txt (k=v lines) ─────────────────────
+fn mch_save_dir() {
+    bind ad = env_get("APPDATA")
+    bind d = "saves"
+    if ad != "" && ad != "()" { bind d = p_join(ad, "LingMecha") }
+    else {
+        bind hm = env_get("HOME")
+        if hm != "" && hm != "()" { bind d = p_join(hm, ".lingmecha") }
+    }
+    plat_mkdir(d)
+    return d
+}
+fn mch_prof(k, d) { return st_get("mpf." + k, d) }
+fn mch_prof_set(k, v) {
+    st_set("mpf." + k, v)
+    if !l_has(st_get("mpf_keys", []), k) { st_set("mpf_keys", list_push(st_get("mpf_keys", []), k)) }
+}
+fn mch_profile_load() {
+    if st_get("mpf_loaded", 0.0) > 0.5 { return 0.0 }
+    st_set("mpf_loaded", 1.0)
+    bind txt = plat_read(mch_save_dir() + "/profile.txt")
+    bind lines = str_split(txt, "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        bind e = str_find(ln, "=")
+        if e > 0.0 {
+            bind k = str_slice(ln, 0.0, e)
+            bind v = str_slice(ln, e + 1.0, str_len(ln) - e - 1.0)
+            if str_starts_with(v, "s:") { mch_prof_set(k, str_slice(v, 2.0, str_len(v) - 2.0)) }
+            else { mch_prof_set(k, to_number(v)) }
+        }
+        bind i = i + 1.0
+    }
+}
+fn mch_profile_save() {
+    if !plat_can_write() { return 0.0 }
+    bind keys = st_get("mpf_keys", [])
+    bind out = ""
+    bind i = 0.0
+    while i < len(keys) {
+        bind k = list_get(keys, i)
+        bind v = st_get("mpf." + k, 0.0)
+        if l_has(st_get("mpf_skeys", []), k) { bind out = out + k + "=s:" + v + "\n" }
+        else { bind out = out + k + "=" + num_str(v) + "\n" }
+        bind i = i + 1.0
+    }
+    write_file(mch_save_dir() + "/profile.txt", out)
+}
+fn mch_prof_sets(k, v) {
+    if !l_has(st_get("mpf_skeys", []), k) { st_set("mpf_skeys", list_push(st_get("mpf_skeys", []), k)) }
+    mch_prof_set(k, v)
+}
+
+# ── input devices: "kb" and "p0".."p3"; buttons lw rw cw jump dash guard abil od start ok back ─
+fn mch_devs() { return ["kb", "p0", "p1", "p2", "p3"] }
+fn mch_pad_i(dev) { return to_number(str_slice(dev, 1.0, 1.0)) }
+fn mch_dev_ok(dev) {
+    if dev == "kb" { return true }
+    if dev == "cpu" || dev == "" { return false }
+    return plat_padx_connected(mch_pad_i(dev))
+}
+fn mch_dev_name(dev) {
+    if dev == "kb" { return "Keyboard" }
+    if dev == "cpu" { return "CPU" }
+    return "Pad " + num_str(mch_pad_i(dev) + 1.0)
+}
+fn mch_kb_keys(b) {
+    if b == "lw" { return ["j"] }
+    if b == "rw" { return ["l"] }
+    if b == "cw" { return ["k"] }
+    if b == "jump" { return ["space"] }
+    if b == "dash" { return ["lshift", "rshift"] }
+    if b == "guard" { return ["i"] }
+    if b == "abil" { return ["u"] }
+    if b == "od" { return ["o"] }
+    if b == "start" { return ["p", "enter", "return"] }
+    if b == "ok" { return ["enter", "return", "space", "j"] }
+    if b == "back" { return ["backspace", "escape", "k"] }
+    return []
+}
+fn mch_pad_btn(b) {
+    if b == "cw" { return ["lb"] }
+    if b == "jump" { return ["a"] }
+    if b == "dash" { return ["b"] }
+    if b == "guard" { return ["x"] }
+    if b == "abil" { return ["rb"] }
+    if b == "od" { return ["y"] }
+    if b == "start" { return ["start"] }
+    if b == "ok" { return ["a", "start"] }
+    if b == "back" { return ["b", "select"] }
+    return []
+}
+fn mch_down(dev, b) {
+    if dev == "kb" {
+        bind ks = mch_kb_keys(b)
+        bind i = 0.0
+        while i < len(ks) {
+            if key_down(list_get(ks, i)) { return true }
+            bind i = i + 1.0
+        }
+        return false
+    }
+    if !mch_dev_ok(dev) { return false }
+    bind pi = mch_pad_i(dev)
+    # triggers are the twin sticks' fire buttons: LT the left weapon, RT the right, both together the centre
+    if b == "lw" { return plat_padx_lt(pi) > 0.4 || plat_padx_down(pi, "lt") }
+    if b == "rw" { return plat_padx_rt(pi) > 0.4 || plat_padx_down(pi, "rt") }
+    bind bs = mch_pad_btn(b)
+    bind i = 0.0
+    while i < len(bs) {
+        if plat_padx_down(pi, list_get(bs, i)) { return true }
+        bind i = i + 1.0
+    }
+    return false
+}
+# pressed this frame: an edge of mch_down, kept per device and button (works for triggers too)
+fn mch_pressed(dev, b) {
+    if dev == "kb" {
+        bind ks = mch_kb_keys(b)
+        bind i = 0.0
+        while i < len(ks) {
+            if key_pressed(list_get(ks, i)) { return true }
+            bind i = i + 1.0
+        }
+        return false
+    }
+    if !mch_dev_ok(dev) { return false }
+    if b == "lw" || b == "rw" {
+        bind key = "mch_tr." + dev + "." + b
+        bind f = st_get("game_frames", 0.0)
+        if st_get(key + ".f", 0.0 - 1.0) != f {
+            bind now = mch_down(dev, b)
+            bind was = st_get(key, 0.0) > 0.5
+            st_set(key + ".f", f)
+            st_set(key + ".e", sel(now && !was, 1.0, 0.0))
+            st_set(key, sel(now, 1.0, 0.0))
+        }
+        return st_get(key + ".e", 0.0) > 0.5
+    }
+    bind pi = mch_pad_i(dev)
+    bind bs = mch_pad_btn(b)
+    bind i = 0.0
+    while i < len(bs) {
+        if plat_padx_pressed(pi, list_get(bs, i)) { return true }
+        bind i = i + 1.0
+    }
+    return false
+}
+# left stick (WASD / d-pad) as [x, y], y down = back
+fn mch_axis(dev) {
+    bind ax = 0.0
+    bind ay = 0.0
+    if dev == "kb" {
+        if key_down("a") { bind ax = ax - 1.0 }
+        if key_down("d") { bind ax = ax + 1.0 }
+        if key_down("w") { bind ay = ay - 1.0 }
+        if key_down("s") { bind ay = ay + 1.0 }
+        return [ax, ay]
+    }
+    if !mch_dev_ok(dev) { return [0.0, 0.0] }
+    bind pi = mch_pad_i(dev)
+    bind ax = plat_padx_lx(pi)
+    bind ay = plat_padx_ly(pi)
+    if abs(ax) < 0.22 { bind ax = 0.0 }
+    if abs(ay) < 0.22 { bind ay = 0.0 }
+    if plat_padx_down(pi, "left") { bind ax = 0.0 - 1.0 }
+    if plat_padx_down(pi, "right") { bind ax = 1.0 }
+    if plat_padx_down(pi, "up") { bind ay = 0.0 - 1.0 }
+    if plat_padx_down(pi, "down") { bind ay = 1.0 }
+    return [ax, ay]
+}
+# right stick (arrow keys): aim / formation / range
+fn mch_axis2(dev) {
+    if dev == "kb" {
+        bind ax = 0.0
+        bind ay = 0.0
+        if key_down("left") { bind ax = ax - 1.0 }
+        if key_down("right") { bind ax = ax + 1.0 }
+        if key_down("up") { bind ay = ay - 1.0 }
+        if key_down("down") { bind ay = ay + 1.0 }
+        return [ax, ay]
+    }
+    if !mch_dev_ok(dev) { return [0.0, 0.0] }
+    bind pi = mch_pad_i(dev)
+    bind ax = plat_padx_rx(pi)
+    bind ay = plat_padx_ry(pi)
+    if abs(ax) < 0.25 { bind ax = 0.0 }
+    if abs(ay) < 0.25 { bind ay = 0.0 }
+    return [ax, ay]
+}
+fn mch_nav(dev) {
+    bind f = st_get("game_frames", 0.0)
+    bind key = "mch_nav." + dev
+    if st_get(key + ".f", 0.0 - 1.0) == f { return st_get(key + ".e", "") }
+    st_set(key + ".f", f)
+    bind a = mch_axis(dev)
+    if dev == "kb" {
+        if key_down("left") { bind a = [0.0 - 1.0, 0.0] }
+        if key_down("right") { bind a = [1.0, 0.0] }
+        if key_down("up") { bind a = [0.0, 0.0 - 1.0] }
+        if key_down("down") { bind a = [0.0, 1.0] }
+    }
+    bind now = ""
+    if list_get(a, 1) < 0.0 - 0.55 { bind now = "up" }
+    if list_get(a, 1) > 0.55 { bind now = "down" }
+    if list_get(a, 0) < 0.0 - 0.55 { bind now = "left" }
+    if list_get(a, 0) > 0.55 { bind now = "right" }
+    bind was = st_get(key + ".d", "")
+    bind e = sel(now != was, now, "")
+    bind ht = st_get(key + ".t", 0.0)
+    if now != "" && now == was {
+        bind ht = ht + game_dt()
+        if ht > 0.4 { bind e = now  bind ht = 0.29 }
+    } else { bind ht = 0.0 }
+    st_set(key + ".t", ht)
+    st_set(key + ".d", now)
+    st_set(key + ".e", e)
+    return e
+}
+fn mch_any(b) {
+    bind ds = mch_devs()
+    bind i = 0.0
+    while i < len(ds) {
+        if mch_pressed(list_get(ds, i), b) { return list_get(ds, i) }
+        bind i = i + 1.0
+    }
+    if b == "ok" && st_get("mch_auto_fire", 0.0) > 0.5 { return "kb" }
+    return ""
+}
+fn mch_any_nav() {
+    bind ds = mch_devs()
+    bind i = 0.0
+    while i < len(ds) {
+        bind e = mch_nav(list_get(ds, i))
+        if e != "" { return e }
+        bind i = i + 1.0
+    }
+    return ""
+}
+fn mch_rumble(dev, lo, hi, ms) {
+    if mch_prof("rumble", 1.0) < 0.5 || dev == "kb" || dev == "cpu" || dev == "" { return 0.0 }
+    plat_padx_rumble(mch_pad_i(dev), lo, hi)
+    st_set("mch_rmb." + dev, ms / 1000.0)
+    return 0.0
+}
+fn mch_rumble_tick(dt) {
+    bind ds = ["p0", "p1", "p2", "p3"]
+    bind i = 0.0
+    while i < len(ds) {
+        bind d = list_get(ds, i)
+        bind t = st_get("mch_rmb." + d, 0.0)
+        if t > 0.0 {
+            bind t = t - dt
+            if t <= 0.0 { plat_padx_rumble(mch_pad_i(d), 0.0, 0.0) }
+            st_set("mch_rmb." + d, t)
+        }
+        bind i = i + 1.0
+    }
+}
+
+# ── sound ─────────────────────────────────────────────────────────────────────
+fn mch_sample(path, vol, pitch) {
+    if !plat_has_audio() || vol < 0.01 { return 0.0 - 1.0 }
+    bind key = "msx." + path
+    bind id = st_get(key, 0.0 - 2.0)
+    if id < 0.0 - 1.5 {
+        bind id = 0.0 - 1.0
+        if file_exists(game_path(path)) { bind id = plat_sample_load(game_path(path)) }
+        st_set(key, id)
+    }
+    if id >= 0.0 { plat_sample_play_pitch(id, vol, pitch) }
+    return id
+}
+fn mch_sfx(name) { return mch_sfx_p(name, 1.0, 1.0) }
+fn mch_sfx_p(name, vol, pitch) { return mch_sample("assets/sfx/" + name + ".wav", vol * mch_prof("sfx", 0.9), pitch) }
+# a sound at a world point: quieter with distance from the camera, a little pitch spread
+fn mch_sfx_at(name, x, y, z, vol) {
+    bind dx = x - cam_x()
+    bind dy = y - cam_y()
+    bind dz = z - cam_z()
+    bind d = sqrt(dx * dx + dy * dy + dz * dz)
+    bind k = clampf(1.15 - d / 70.0, 0.18, 1.0)
+    mch_sfx_p(name, vol * k, 0.94 + rnd() * 0.12)
+}
+# voice: assets/vo/<group>/<id>.wav, one line at a time per speaker
+fn mch_vo(group, id, prio) {
+    if group == "" { return 0.0 }
+    bind now = st_get("game_t", 0.0)
+    if now < st_get("mvo_until." + group, 0.0) && prio <= st_get("mvo_prio." + group, 0.0) { return 0.0 }
+    bind r = mch_sample("assets/vo/" + group + "/" + id + ".wav", mch_prof("voice", 1.0), 1.0)
+    if r >= 0.0 {
+        st_set("mvo_until." + group, now + sel(prio > 1.5, 1.3, 0.5))
+        st_set("mvo_prio." + group, prio)
+    }
+    return 0.0
+}
+fn mch_announce(id) { mch_vo("announcer", id, 3.0) }
+fn mch_music(name) {
+    st_set("rpg_music_vol", mch_prof("music", 0.7))
+    rpg_music(name)
+}
+fn rnd() { return rand() }

@@ -1,0 +1,2244 @@
+# rt_dance.ling - "dance" mode: Dance Ling, a four-panel rhythm game that looks like Rez.
+#
+# One scene with `mode=dance` runs the whole game (st `dz_screen`): the title menu, stage call-outs,
+# the song wheel, the options, play, the victory celebration, results, the course select, records,
+# achievements and the thank-you screen. Songs are assets/charts/<id>.chart files made by
+# tools/make_dance_audio.py from the author's remixes: the beat grid, the key, per-beat energy,
+# transients per band (kick / snare / hat) and five step charts (beginner .. challenge) whose notes
+# sit exactly on detected transients.
+#
+#   modes: GAME START (three stages; an AA on the final stage opens the EXTRA STAGE, played on the
+#     hardest chart with the Risky gauge), FREE PLAY, NONSTOP (a course of songs back to back, the
+#     gauge carried over), CHALLENGE (a course on the LIFE4 battery gauge).
+#   play: arrows rise to the receptors; hit them on time (Marvelous 25 ms, Perfect 50, Great 95,
+#     Good 140, a miss after 180; FAST / SLOW under the judgement), hold freeze arrows to their end.
+#     Every hit plays a note of the song's pentatonic scale (Rez). Arrows cycle the rainbow, tinted
+#     by where they land in the beat: quarters red, eighths blue, sixteenths yellow, off-grid green.
+#   options: speed, boost / brake, hidden / sudden / stealth, mirror / left / right / shuffle,
+#     reverse scroll, dark, little, the gauge (normal / LIFE4 / Risky) and the timing offset.
+#   scoring: 1,000,000 points, AAA .. D grades with +/- steps (E for a failed song), clear lamps
+#     (clear, LIFE4 clear, full combo, great, perfect and marvelous full combos), EX score,
+#     calories; records and play counts per chart, 28 achievements, all saved beside the game.
+#   look: a neon wireframe tunnel at the song's tempo, faceted crystal shards along its walls,
+#     spinning polyhedra (wire and glass), 3-D graffiti words, a radial FFT spectrum ring, glow
+#     particles, bloom and frame-blur trails; kicks punch the camera, snares throw shapes, hats spark.
+#   keys: arrows / W A S D / left stick / X A Y B; Enter / Space accept; Esc back; on the song
+#     wheel up / down choose, left / right difficulty, Tab the options, Q / E speed.
+#     --autoplay plays perfectly and walks the menus (attract mode, tests).
+
+fn dance_on() { return st_get("dz_on", 0.0) > 0.5 }
+
+# ── colours ──────────────────────────────────────────────────────────────────
+fn dz_hue(h) {
+    bind h = (h - floor(h)) * 6.0
+    bind i = floor(h)
+    bind f = h - i
+    if i < 1.0 { return c_rgb(255.0, 255.0 * f, 0.0) }
+    if i < 2.0 { return c_rgb(255.0 * (1.0 - f), 255.0, 0.0) }
+    if i < 3.0 { return c_rgb(0.0, 255.0, 255.0 * f) }
+    if i < 4.0 { return c_rgb(0.0, 255.0 * (1.0 - f), 255.0) }
+    if i < 5.0 { return c_rgb(255.0 * f, 0.0, 255.0) }
+    return c_rgb(255.0, 0.0, 255.0 * (1.0 - f))
+}
+# the tint for where a note lands in the beat
+fn dz_qcol(q) {
+    if q <= 4.0 { return c_rgb(255.0, 46.0, 92.0) }
+    if q <= 8.0 { return c_rgb(46.0, 150.0, 255.0) }
+    if q <= 16.0 { return c_rgb(255.0, 222.0, 40.0) }
+    return c_rgb(60.0, 255.0, 140.0)
+}
+fn dz_scale(c, k) { return c_rgb(min(255.0, c_r(c) * k), min(255.0, c_g(c) * k), min(255.0, c_b(c) * k)) }
+fn dz_white() { return c_rgb(255.0, 255.0, 255.0) }
+fn dz_ease(t) {
+    bind t = clampf(t, 0.0, 1.0)
+    return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+}
+
+# ── assets ───────────────────────────────────────────────────────────────────
+fn dz_sfx(name, vol, pitch) {
+    if !plat_has_audio() { return 0.0 - 1.0 }
+    bind key = "dz_sfx_" + name
+    if st_has(key) < 0.5 { st_set(key, plat_sample_load(game_path("assets/sfx/" + name + ".wav"))) }
+    bind id = st_get(key, 0.0 - 1.0)
+    if id < 0.0 { return 0.0 - 1.0 }
+    return plat_sample_play_pitch(id, vol, pitch)
+}
+fn dz_lines(text) { return str_split(str_replace(text, "\r", ""), "\n") }
+fn dz_kv(line, key) {
+    if str_starts_with(line, key + "=") { return substr(line, len(key) + 1.0, len(line)) }
+    return ""
+}
+fn dz_diffs() { return ["beginner", "easy", "normal", "hard", "challenge"] }
+fn dz_diff_col(d) { return list_get([c_rgb(120.0, 220.0, 255.0), c_rgb(80.0, 255.0, 150.0), c_rgb(255.0, 210.0, 60.0), c_rgb(255.0, 60.0, 110.0), c_rgb(200.0, 90.0, 255.0)], clampf(d, 0.0, 4.0)) }
+# the song list, with each chart's header read once: title, bpm, length, feet and steps per chart
+fn dz_songs() {
+    if st_has("dz_songs") > 0.5 { return st_get("dz_songs", []) }
+    bind items = plat_list(game_path("assets/charts"))
+    bind out = []
+    bind n = len(items) / 3.0
+    bind i = 0.0
+    while i < n {
+        bind nm = list_get(items, i * 3.0)
+        if p_ext(nm) == "chart" { bind out = list_push(out, substr(nm, 0.0, len(nm) - 6.0)) }
+        bind i = i + 1.0
+    }
+    st_set("dz_songs", out)
+    bind i = 0.0
+    while i < len(out) {
+        bind id = list_get(out, i)
+        bind ls = dz_lines(plat_read(game_path("assets/charts/" + id + ".chart")))
+        bind k = 0.0
+        while k < len(ls) {
+            bind l = list_get(ls, k)
+            if dz_kv(l, "title") != "" { st_set("dzm_title_" + id, dz_kv(l, "title")) }
+            if dz_kv(l, "bpm") != "" { st_set("dzm_bpm_" + id, to_number(dz_kv(l, "bpm"))) }
+            if dz_kv(l, "length") != "" { st_set("dzm_len_" + id, to_number(dz_kv(l, "length"))) }
+            if str_starts_with(l, "[") {
+                bind parts = str_split(l, " ")
+                bind dn = str_replace(str_replace(list_get(parts, 0), "[", ""), "]", "")
+                bind j = 1.0
+                while j < len(parts) {
+                    bind p = list_get(parts, j)
+                    if dz_kv(p, "feet") != "" { st_set("dzm_feet_" + id + "_" + dn, to_number(dz_kv(p, "feet"))) }
+                    if dz_kv(p, "notes") != "" { st_set("dzm_notes_" + id + "_" + dn, to_number(dz_kv(p, "notes"))) }
+                    bind j = j + 1.0
+                }
+            }
+            bind k = k + 1.0
+        }
+        bind i = i + 1.0
+    }
+    return out
+}
+fn dz_title_of(id) { return st_get("dzm_title_" + id, id) }
+fn dz_song_id() { return list_get(dz_songs(), clampf(st_get("dz_sel", 0.0), 0.0, max(0.0, len(dz_songs()) - 1.0))) }
+fn dz_has_chart(id, dn) { return st_get("dzm_notes_" + id + "_" + dn, 0.0) > 0.0 }
+
+# courses: [name, comma-separated song ids]; songs missing from this build are dropped
+fn dz_courses() {
+    bind all = dz_songs()
+    bind every = ""
+    bind i = 0.0
+    while i < len(all) {
+        if i > 0.0 { bind every = every + "," }
+        bind every = every + list_get(all, i)
+        bind i = i + 1.0
+    }
+    return [["PELIPO TRILOGY", "pelipo-pora-remix,pelipo-pora-blueremix,pelipo-pora-dublitremix"], ["SKYWARD", "birdeye-remix,seraph-angelic-remix,duet-of-the-red-flutes-remix"], ["KENTO RUSH", "kento-remix,birdeye-remix,pelipo-pora-blueremix"], ["LING MARATHON", every]]
+}
+fn dz_course_songs(c) {
+    bind ids = str_split(list_get(c, 1), ",")
+    bind all = dz_songs()
+    bind out = []
+    bind i = 0.0
+    while i < len(ids) {
+        if l_has(all, list_get(ids, i)) { bind out = list_push(out, list_get(ids, i)) }
+        bind i = i + 1.0
+    }
+    return out
+}
+
+# ── options ──────────────────────────────────────────────────────────────────
+fn dz_opt_rows() { return ["speed", "boost", "appear", "turn", "scroll", "dark", "little", "gauge", "offset"] }
+fn dz_opt_label(r) { return list_get(["SPEED", "ACCEL", "APPEARANCE", "TURN", "SCROLL", "DARK", "LITTLE", "GAUGE", "TIMING OFFSET"], l_index(dz_opt_rows(), r)) }
+fn dz_opt(r) { return st_get("dzo_" + r, sel(r == "speed", 2.0, 0.0)) }
+fn dz_opt_text(r) {
+    bind v = dz_opt(r)
+    if r == "speed" { return "x" + num_str(v) }
+    if r == "offset" { return num_str(floor(v * 1000.0 + sel(v < 0.0, 0.0 - 0.5, 0.5))) + " ms" }
+    if r == "boost" { return list_get(["NORMAL", "BOOST", "BRAKE"], v) }
+    if r == "appear" { return list_get(["VISIBLE", "HIDDEN", "SUDDEN", "STEALTH"], v) }
+    if r == "turn" { return list_get(["OFF", "MIRROR", "LEFT", "RIGHT", "SHUFFLE"], v) }
+    if r == "scroll" { return list_get(["NORMAL", "REVERSE"], v) }
+    if r == "gauge" { return list_get(["NORMAL", "LIFE4", "RISKY"], v) }
+    return list_get(["OFF", "ON"], v)
+}
+fn dz_opt_step(r, d) {
+    bind v = dz_opt(r)
+    if r == "speed" { st_set("dzo_speed", clampf(v + d * 0.5, 1.0, 8.0))  return 0.0 }
+    if r == "offset" { st_set("dzo_offset", clampf(v + d * 0.005, 0.0 - 0.3, 0.3))  return 0.0 }
+    bind n = 2.0
+    if r == "boost" { bind n = 3.0 }
+    if r == "appear" { bind n = 4.0 }
+    if r == "turn" { bind n = 5.0 }
+    if r == "gauge" { bind n = 3.0 }
+    st_set("dzo_" + r, (v + d + n) % n)
+    return 0.0
+}
+# a short line of the options in force, for the HUD and the song wheel
+fn dz_opt_summary() {
+    bind out = "x" + num_str(dz_opt("speed"))
+    if dz_opt("boost") > 0.0 { bind out = out + "  " + dz_opt_text("boost") }
+    if dz_opt("appear") > 0.0 { bind out = out + "  " + dz_opt_text("appear") }
+    if dz_opt("turn") > 0.0 { bind out = out + "  " + dz_opt_text("turn") }
+    if dz_opt("scroll") > 0.0 { bind out = out + "  REVERSE" }
+    if dz_opt("dark") > 0.0 { bind out = out + "  DARK" }
+    if dz_opt("little") > 0.0 { bind out = out + "  LITTLE" }
+    return out
+}
+# the gauge in force: courses and the extra stage fix it, otherwise the option
+fn dz_gauge() {
+    bind m = st_get("dz_mode", "free")
+    if m == "challenge" { return "life4" }
+    if m == "nonstop" { return "normal" }
+    if st_get("dz_extra", 0.0) > 0.5 { return "risky" }
+    return list_get(["normal", "life4", "risky"], dz_opt("gauge"))
+}
+
+# ── chart loading ────────────────────────────────────────────────────────────
+# meta, energy, transients and one difficulty's notes; the turn and little options apply in play
+fn dz_load(id, diff, play) {
+    bind keys = ["dn_t", "dn_l", "dn_h", "dn_q", "dn_s", "dk_t", "dk_s", "ds_t", "ds_s", "dh_t", "dh_s", "dz_energy"]
+    bind i = 0.0
+    while i < len(keys) {
+        st_lclear(list_get(keys, i))
+        bind i = i + 1.0
+    }
+    bind map = [0.0, 1.0, 2.0, 3.0]
+    bind turn = 0.0
+    if play { bind turn = dz_opt("turn") }
+    if turn == 1.0 { bind map = [3.0, 2.0, 1.0, 0.0] }
+    if turn == 2.0 { bind map = [1.0, 3.0, 0.0, 2.0] }
+    if turn == 3.0 { bind map = [2.0, 0.0, 3.0, 1.0] }
+    if turn == 4.0 {
+        bind perms = [[1.0, 0.0, 3.0, 2.0], [2.0, 3.0, 0.0, 1.0], [3.0, 1.0, 2.0, 0.0], [0.0, 2.0, 1.0, 3.0], [1.0, 2.0, 3.0, 0.0], [3.0, 0.0, 1.0, 2.0]]
+        bind map = list_get(perms, floor(rand() * 5.999))
+    }
+    bind little = play && dz_opt("little") > 0.0
+    bind ls = dz_lines(plat_read(game_path("assets/charts/" + id + ".chart")))
+    bind sec = ""
+    bind k = 0.0
+    while k < len(ls) {
+        bind l = list_get(ls, k)
+        if str_starts_with(l, "[") {
+            bind sec = str_replace(str_replace(list_get(str_split(l, " "), 0), "[", ""), "]", "")
+        } else if sec == "" {
+            if dz_kv(l, "bpm") != "" { st_set("dz_bpm", to_number(dz_kv(l, "bpm"))) }
+            if dz_kv(l, "offset") != "" { st_set("dz_offset", to_number(dz_kv(l, "offset"))) }
+            if dz_kv(l, "key") != "" { st_set("dz_key", to_number(dz_kv(l, "key"))) }
+            if dz_kv(l, "length") != "" { st_set("dz_len", to_number(dz_kv(l, "length"))) }
+            if dz_kv(l, "file") != "" { st_set("dz_file", dz_kv(l, "file")) }
+            if dz_kv(l, "title") != "" { st_set("dz_title", dz_kv(l, "title")) }
+            if dz_kv(l, "energy") != "" {
+                bind es = str_split(dz_kv(l, "energy"), ",")
+                bind j = 0.0
+                while j < len(es) {
+                    st_lpush("dz_energy", to_number(list_get(es, j)))
+                    bind j = j + 1.0
+                }
+            }
+            bind bands = ["kick", "snare", "hat"]
+            bind pre = ["dk", "ds", "dh"]
+            bind b = 0.0
+            while b < 3.0 {
+                bind v = dz_kv(l, list_get(bands, b))
+                if v != "" {
+                    bind es = str_split(v, ",")
+                    bind j = 0.0
+                    while j < len(es) {
+                        bind pr = str_split(list_get(es, j), ":")
+                        if len(pr) > 1.0 {
+                            st_lpush(list_get(pre, b) + "_t", to_number(list_get(pr, 0)))
+                            st_lpush(list_get(pre, b) + "_s", to_number(list_get(pr, 1)))
+                        }
+                        bind j = j + 1.0
+                    }
+                }
+                bind b = b + 1.0
+            }
+        } else if sec == diff && trim(l) != "" {
+            bind f = str_split(trim(l), " ")
+            if len(f) >= 3.0 {
+                bind lanes = list_get(f, 1)
+                bind q = 16.0
+                if len(f) >= 4.0 { bind q = to_number(list_get(f, 3)) }
+                if !(little && q >= 16.0) {
+                    bind j = 0.0
+                    while j < len(lanes) {
+                        st_lpush("dn_t", to_number(list_get(f, 0)))
+                        st_lpush("dn_l", list_get(map, to_number(substr(lanes, j, 1.0))))
+                        st_lpush("dn_h", to_number(list_get(f, 2)))
+                        st_lpush("dn_q", q)
+                        st_lpush("dn_s", 0.0)
+                        bind j = j + 1.0
+                    }
+                }
+            }
+        }
+        bind k = k + 1.0
+    }
+    st_set("dz_mid", plat_music_load(dz_song_path(st_get("dz_file", ""))))
+    return 0.0
+}
+# the song file: the project's own copy, else a shared one -- Dance Ling and Ling Hazard play the same
+# remixes, so either project's assets/music (or LingDev's assets/music/dance) will do
+fn dz_song_path(f) {
+    bind p = game_path(f)
+    if f == "" || file_exists(p) { return p }
+    bind app = st_get("app_root", "")
+    if app == "" { return p }
+    bind cands = [p_join(app, "projects/DanceLing/" + f), p_join(app, "projects/LingHazard/" + f), p_join(app, "assets/music/dance/" + p_base(f))]
+    bind i = 0.0
+    while i < len(cands) {
+        if file_exists(list_get(cands, i)) { return list_get(cands, i) }
+        bind i = i + 1.0
+    }
+    return p
+}
+
+# ── profile: records, lamps, totals, achievements ────────────────────────────
+fn dz_grades() { return ["AAA", "AA+", "AA", "AA-", "A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "E"] }
+fn dz_grade(score, failed) {
+    if failed { return "E" }
+    bind cut = [990000.0, 950000.0, 900000.0, 890000.0, 850000.0, 800000.0, 790000.0, 750000.0, 700000.0, 690000.0, 650000.0, 600000.0, 590000.0, 550000.0]
+    bind i = 0.0
+    while i < len(cut) {
+        if score >= list_get(cut, i) { return list_get(dz_grades(), i) }
+        bind i = i + 1.0
+    }
+    return "D"
+}
+fn dz_lamp_name(l) { return list_get(["", "FAILED", "CLEAR", "LIFE4 CLEAR", "FULL COMBO", "GREAT FULL COMBO", "PERFECT FULL COMBO", "MARVELOUS FULL COMBO"], clampf(l, 0.0, 7.0)) }
+fn dz_lamp_col(l) { return list_get([c_rgb(60.0, 60.0, 80.0), c_rgb(150.0, 40.0, 50.0), c_rgb(230.0, 120.0, 255.0), c_rgb(255.0, 150.0, 60.0), c_rgb(70.0, 160.0, 255.0), c_rgb(80.0, 255.0, 120.0), c_rgb(255.0, 215.0, 60.0), c_rgb(255.0, 255.0, 255.0)], clampf(l, 0.0, 7.0)) }
+fn dz_rec_key(id, dn) { return id + "_" + dn }
+
+fn dz_profile_load() {
+    if st_get("dz_prof_loaded", 0.0) > 0.5 { return 0.0 }
+    st_set("dz_prof_loaded", 1.0)
+    # records: id|diff|score|grade|lamp|plays|ex  (older files have the first four)
+    bind ls = dz_lines(plat_read(game_path("dance_scores.txt")))
+    bind i = 0.0
+    while i < len(ls) {
+        bind f = str_split(list_get(ls, i), "|")
+        if len(f) >= 4.0 {
+            bind k = dz_rec_key(list_get(f, 0), list_get(f, 1))
+            st_set("dzb_" + k, to_number(list_get(f, 2)))
+            st_set("dzg_" + k, list_get(f, 3))
+            if len(f) >= 7.0 {
+                st_set("dzl_" + k, to_number(list_get(f, 4)))
+                st_set("dzn_" + k, to_number(list_get(f, 5)))
+                st_set("dzx_" + k, to_number(list_get(f, 6)))
+            } else {
+                st_set("dzl_" + k, 2.0)
+            }
+        }
+        bind i = i + 1.0
+    }
+    # totals and unlocked achievements: key=value
+    bind ls = dz_lines(plat_read(game_path("dance_profile.txt")))
+    bind i = 0.0
+    while i < len(ls) {
+        bind f = str_split(list_get(ls, i), "=")
+        if len(f) == 2.0 {
+            if str_starts_with(list_get(f, 0), "ach_") { st_set("dza_" + substr(list_get(f, 0), 4.0, 99.0), 1.0) } else { st_set("dzp_" + list_get(f, 0), to_number(list_get(f, 1))) }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn dz_profile_save() {
+    bind out = ""
+    bind ids = dz_songs()
+    bind i = 0.0
+    while i < len(ids) {
+        bind d = 0.0
+        while d < 5.0 {
+            bind dn = list_get(dz_diffs(), d)
+            bind k = dz_rec_key(list_get(ids, i), dn)
+            if st_has("dzb_" + k) > 0.5 || st_has("dzn_" + k) > 0.5 {
+                bind out = out + list_get(ids, i) + "|" + dn + "|" + num_str(st_get("dzb_" + k, 0.0)) + "|" + st_get("dzg_" + k, "E") + "|" + num_str(st_get("dzl_" + k, 0.0)) + "|" + num_str(st_get("dzn_" + k, 0.0)) + "|" + num_str(st_get("dzx_" + k, 0.0)) + "\n"
+            }
+            bind d = d + 1.0
+        }
+        bind i = i + 1.0
+    }
+    plat_write(game_path("dance_scores.txt"), out)
+    bind out = ""
+    bind tots = ["plays", "steps", "hits", "freeze", "kcal", "clears", "maxcombo"]
+    bind i = 0.0
+    while i < len(tots) {
+        bind out = out + list_get(tots, i) + "=" + num_str(st_get("dzp_" + list_get(tots, i), 0.0)) + "\n"
+        bind i = i + 1.0
+    }
+    bind al = dz_achievements()
+    bind i = 0.0
+    while i < len(al) {
+        bind id = list_get(list_get(al, i), 0)
+        if st_get("dza_" + id, 0.0) > 0.5 { bind out = out + "ach_" + id + "=1\n" }
+        bind i = i + 1.0
+    }
+    plat_write(game_path("dance_profile.txt"), out)
+    return 0.0
+}
+fn dz_prof_add(k, v) { st_set("dzp_" + k, st_get("dzp_" + k, 0.0) + v) }
+
+# [id, name, description]
+fn dz_achievements() {
+    return [
+        ["first", "First Steps", "Clear any song"],
+        ["fc", "Full Combo", "Full combo any song"],
+        ["gfc", "Great Combo", "Great full combo: nothing worse than a Great"],
+        ["pfc", "Perfect Combo", "Perfect full combo: only Perfects and Marvelouses"],
+        ["mfc", "Marvelous!", "Every step Marvelous"],
+        ["aaa", "Triple A", "Score AAA on any chart"],
+        ["hard", "Hard Mode", "Clear a Hard chart"],
+        ["chal", "Challenger", "Clear a Challenge chart"],
+        ["c100", "Centurion", "Reach a 100 combo"],
+        ["c300", "Combo Fiend", "Reach a 300 combo"],
+        ["c500", "Unbroken", "Reach a 500 combo"],
+        ["freeze", "Cold Feet", "Hold 100 freeze arrows to the end"],
+        ["life4", "Battery Saver", "Clear a song on the LIFE4 gauge"],
+        ["risky", "Risky Business", "Clear a song on the Risky gauge"],
+        ["extra", "Extra Stage", "Reach the Extra Stage"],
+        ["extraclr", "Beyond", "Clear the Extra Stage"],
+        ["nonstop", "Nonstop", "Clear a Nonstop course"],
+        ["marathon", "Marathon", "Clear the Ling Marathon"],
+        ["iron", "Iron Feet", "Clear a Challenge course"],
+        ["allsongs", "Completionist", "Clear every song"],
+        ["allhard", "Hard Core", "Clear every song on Hard or Challenge"],
+        ["mirror", "Mirror Mirror", "Clear a song with Mirror"],
+        ["hidden", "Hidden Talent", "Clear with Hidden, Sudden or Stealth"],
+        ["speed", "Speed Demon", "Clear at x4 speed or faster"],
+        ["dark", "In the Dark", "Clear a song with Dark on"],
+        ["steps", "Ten Thousand Steps", "Step on 10,000 arrows"],
+        ["rez", "Rez Composer", "Play 2,000 melody notes"],
+        ["pelipo", "Pelipo Fan", "Clear all three Pelipo-pora remixes"]
+    ]
+}
+fn dz_ach_name(id) {
+    bind al = dz_achievements()
+    bind i = 0.0
+    while i < len(al) {
+        if list_get(list_get(al, i), 0) == id { return list_get(list_get(al, i), 1) }
+        bind i = i + 1.0
+    }
+    return id
+}
+fn dz_unlock(id) {
+    if st_get("dza_" + id, 0.0) > 0.5 { return 0.0 }
+    st_set("dza_" + id, 1.0)
+    st_lpush("dz_toast", dz_ach_name(id))
+    st_lpush("dz_newach", dz_ach_name(id))
+    return 0.0
+}
+fn dz_ach_count() {
+    bind al = dz_achievements()
+    bind n = 0.0
+    bind i = 0.0
+    while i < len(al) {
+        if st_get("dza_" + list_get(list_get(al, i), 0), 0.0) > 0.5 { bind n = n + 1.0 }
+        bind i = i + 1.0
+    }
+    return n
+}
+fn dz_cleared(id, min_d) {
+    bind d = min_d
+    while d < 5.0 {
+        if st_get("dzl_" + dz_rec_key(id, list_get(dz_diffs(), d)), 0.0) >= 2.0 { return true }
+        bind d = d + 1.0
+    }
+    return false
+}
+# after every song: the achievements this result earns
+fn dz_ach_check(failed, lamp, score) {
+    bind c = st_get("dz_maxcombo", 0.0)
+    if c >= 100.0 { dz_unlock("c100") }
+    if c >= 300.0 { dz_unlock("c300") }
+    if c >= 500.0 { dz_unlock("c500") }
+    if st_get("dzp_freeze", 0.0) >= 100.0 { dz_unlock("freeze") }
+    if st_get("dzp_steps", 0.0) >= 10000.0 { dz_unlock("steps") }
+    if st_get("dzp_hits", 0.0) >= 2000.0 { dz_unlock("rez") }
+    if st_get("dz_extra", 0.0) > 0.5 { dz_unlock("extra") }
+    if failed { return 0.0 }
+    dz_unlock("first")
+    if lamp >= 4.0 { dz_unlock("fc") }
+    if lamp >= 5.0 { dz_unlock("gfc") }
+    if lamp >= 6.0 { dz_unlock("pfc") }
+    if lamp >= 7.0 { dz_unlock("mfc") }
+    if score >= 990000.0 { dz_unlock("aaa") }
+    bind dn = st_get("dz_diffname", "normal")
+    if dn == "hard" || dn == "challenge" { dz_unlock("hard") }
+    if dn == "challenge" { dz_unlock("chal") }
+    if dz_gauge() == "life4" { dz_unlock("life4") }
+    if dz_gauge() == "risky" { dz_unlock("risky") }
+    if st_get("dz_extra", 0.0) > 0.5 { dz_unlock("extraclr") }
+    if dz_opt("turn") == 1.0 { dz_unlock("mirror") }
+    if dz_opt("appear") > 0.0 { dz_unlock("hidden") }
+    if dz_opt("speed") >= 4.0 { dz_unlock("speed") }
+    if dz_opt("dark") > 0.0 { dz_unlock("dark") }
+    bind ids = dz_songs()
+    bind all = true
+    bind allh = true
+    bind i = 0.0
+    while i < len(ids) {
+        if !dz_cleared(list_get(ids, i), 0.0) { bind all = false }
+        if !dz_cleared(list_get(ids, i), 3.0) { bind allh = false }
+        bind i = i + 1.0
+    }
+    if all && len(ids) > 0.0 { dz_unlock("allsongs") }
+    if allh && len(ids) > 0.0 { dz_unlock("allhard") }
+    if dz_cleared("pelipo-pora-remix", 0.0) && dz_cleared("pelipo-pora-blueremix", 0.0) && dz_cleared("pelipo-pora-dublitremix", 0.0) { dz_unlock("pelipo") }
+    return 0.0
+}
+
+# ── enter / leave ────────────────────────────────────────────────────────────
+fn dance_enter() {
+    st_set("dz_on", 1.0)
+    plat_pfx_clear()
+    plat_pfx_max(3000.0)
+    plat_post(0.0, 0.0, 0.0, 0.0, 0.9)
+    plat_frame_blur(to_number(sc_ex("blur", "0.4")))
+    st_set("dz_font", hud_font(""))
+    st_set("dz_glyph", hud_font("Daemon"))
+    bind n = 0.0
+    while n < 4.0 {
+        st_set("dz_lane_t" + num_str(n), 0.0 - 9.0)
+        st_set("dz_flash" + num_str(n), 0.0)
+        bind n = n + 1.0
+    }
+    if st_has("dz_diff") < 0.5 { st_set("dz_diff", 2.0) }
+    st_set("dz_mode", "free")
+    st_set("dz_course_ids", [])
+    dz_shapes_reset()
+    dz_profile_load()
+    st_lclear("dz_toast")
+    st_set("dz_prev_id", "")
+    dz_goto(sc_ex("screen", "title"))
+    return 0.0
+}
+fn dance_leave() {
+    if dance_on() {
+        plat_post(0.0, 0.0, 0.0, 0.0, 0.0)
+        plat_frame_blur(0.0)
+        plat_pfx_clear()
+        plat_music_stop()
+    }
+    st_set("dz_on", 0.0)
+    return 0.0
+}
+
+# switch screens; the menus loop a song preview under them
+fn dz_goto(sc) {
+    st_set("dz_screen", sc)
+    st_set("dz_st", 0.0)
+    st_set("dz_scroll", 0.0)
+    if sc == "title" { st_set("dz_menu_i", st_get("dz_title_i", 0.0)) }
+    if sc == "title" || sc == "achievements" || sc == "records" || sc == "course" {
+        if st_get("dz_prev_id", "") == "" || st_get("dz_music_on", 0.0) < 0.5 {
+            bind ids = dz_songs()
+            if len(ids) > 0.0 { dz_preview(list_get(ids, floor(rand() * len(ids) * 0.999)), 0.3) }
+        }
+    } else if sc == "select" {
+        dz_preview(dz_song_id(), 0.35)
+    }
+    return 0.0
+}
+fn dz_preview(id, at) {
+    dz_load(id, "normal", false)
+    st_set("dz_prev_id", id)
+    bind start = floor(st_get("dz_len", 120.0) * at)
+    plat_music_stop()
+    if st_get("dz_mid", 0.0 - 1.0) >= 0.0 {
+        plat_music_volume(0.8)
+        plat_music_play(st_get("dz_mid", 0.0))
+        plat_music_seek(start)
+    }
+    st_set("dz_clock", start)
+    st_set("dz_music_on", 1.0)
+    dz_events_seek(start)
+    return 0.0
+}
+
+# ── the song clock ───────────────────────────────────────────────────────────
+# runs on dt and is pulled toward the music's playback position (snapped when far off)
+fn dz_clock_step(dt) {
+    bind c = st_get("dz_clock", 0.0) + dt
+    if st_get("dz_music_on", 1.0) > 0.5 {
+        bind mp = plat_music_pos()
+        if mp > 0.05 {
+            if abs(mp - c) > 0.08 { bind c = mp } else { bind c = c + (mp - c) * 0.12 }
+        }
+    }
+    st_set("dz_clock", c)
+    return c
+}
+fn dz_beat() { return (st_get("dz_clock", 0.0) - st_get("dz_offset", 0.0)) * st_get("dz_bpm", 120.0) / 60.0 }
+fn dz_pulse() {
+    bind b = dz_beat()
+    bind f = 1.0 - (b - floor(b))
+    return f * f * f
+}
+fn dz_energy() {
+    bind i = floor(dz_beat())
+    if i < 0.0 || i >= st_llen("dz_energy") { return 0.3 }
+    return st_lget("dz_energy", i)
+}
+
+# transients: walk the kick / snare / hat lists with the clock and fire their effects
+fn dz_events_seek(t) {
+    bind pre = ["dk", "ds", "dh"]
+    bind b = 0.0
+    while b < 3.0 {
+        bind key = list_get(pre, b)
+        bind i = 0.0
+        bind n = st_llen(key + "_t")
+        while i < n && i < 100000.0 {
+            if st_lget(key + "_t", i) >= t { bind n = i } else { bind i = i + 1.0 }
+        }
+        st_set(key + "_i", i)
+        bind b = b + 1.0
+    }
+    return 0.0
+}
+fn dz_events(t) {
+    bind pre = ["dk", "ds", "dh"]
+    bind b = 0.0
+    while b < 3.0 {
+        bind key = list_get(pre, b)
+        bind i = st_get(key + "_i", 0.0)
+        bind n = st_llen(key + "_t")
+        bind go = true
+        while go {
+            if i >= n {
+                bind go = false
+            } else if st_lget(key + "_t", i) > t {
+                bind go = false
+            } else {
+                bind s = min(1.0, st_lget(key + "_s", i) / 1.2)
+                if b == 0.0 { dz_on_kick(s) } else if b == 1.0 { dz_on_snare(s) } else { dz_on_hat(s) }
+                bind i = i + 1.0
+            }
+        }
+        st_set(key + "_i", i)
+        bind b = b + 1.0
+    }
+    return 0.0
+}
+fn dz_on_kick(s) {
+    st_set("dz_kick", max(st_get("dz_kick", 0.0), s))
+    st_set("dz_hueshift", st_get("dz_hueshift", 0.0) + 0.04 * s)
+    return 0.0
+}
+fn dz_on_snare(s) {
+    st_set("dz_snare", max(st_get("dz_snare", 0.0), s))
+    if s > 0.45 { dz_shape_spawn(true) }
+    return 0.0
+}
+fn dz_on_hat(s) {
+    st_set("dz_hat", max(st_get("dz_hat", 0.0), s))
+    if s > 0.3 {
+        bind cz = st_get("dz_camz", 0.0)
+        bind a = rand() * 6.283
+        plat_pfx_emit(cos(a) * 9.0, sin(a) * 9.0, cz + 40.0, 0.0 - cos(a) * 2.0, 0.0 - sin(a) * 2.0, 0.0 - 40.0, 0.5, 0.5, 0.05, dz_hue(rand()), dz_white(), 1.0, 0.0, 0.0, 0.8)
+    }
+    return 0.0
+}
+# the FFT spectrum ring: 24 log bands, each against its own falling peak
+fn dz_spectrum(dt) {
+    bind g = []
+    if st_get("dz_music_on", 0.0) > 0.5 { bind g = plat_music_fft_groups(st_get("dz_mid", 0.0 - 1.0), 2048.0, 24.0) }
+    bind k = 0.0
+    while k < 24.0 {
+        bind v = 0.0
+        if k < len(g) { bind v = list_get(g, k) }
+        bind pk = max(v, max(0.0001, st_get("dzsp_p" + num_str(k), 0.0) * pow(0.5, dt / 3.0)))
+        st_set("dzsp_p" + num_str(k), pk)
+        bind n = clampf(v / pk, 0.0, 1.0)
+        st_set("dzsp_" + num_str(k), max(n * n, st_get("dzsp_" + num_str(k), 0.0) - dt * 2.5))
+        bind k = k + 1.0
+    }
+    return 0.0
+}
+
+# ── the world: tunnel, crystals, shapes, graffiti ────────────────────────────
+fn dz_shapes_reset() {
+    bind keys = ["dw_x", "dw_y", "dw_z", "dw_k", "dw_s", "dw_r", "dw_h", "dw_v", "dw_g", "dg_x", "dg_y", "dg_z", "dg_w", "dg_r", "dg_h", "dg_f", "dg_s", "dc_a", "dc_z", "dc_s", "dc_r", "dc_h", "dv_x", "dv_y", "dv_z", "dv_vx", "dv_vy", "dv_vz", "dv_r", "dv_h", "dv_s"]
+    bind i = 0.0
+    while i < len(keys) {
+        st_lclear(list_get(keys, i))
+        bind i = i + 1.0
+    }
+    st_set("dz_crys_far", st_get("dz_camz", 0.0))
+    return 0.0
+}
+fn dz_ldel_all(keys, i) {
+    bind k = 0.0
+    while k < len(keys) {
+        st_ldel(list_get(keys, k), i)
+        bind k = k + 1.0
+    }
+    return 0.0
+}
+fn dz_shape_spawn(burst) {
+    if st_llen("dw_x") > 34.0 { return 0.0 }
+    bind cz = st_get("dz_camz", 0.0)
+    bind a = rand() * 6.283
+    bind r = 7.0 + rand() * 10.0
+    bind kinds = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 3.0, 2.0]
+    bind k = list_get(kinds, floor(rand() * 8.99))
+    st_lpush("dw_x", cos(a) * r)
+    st_lpush("dw_y", sin(a) * r)
+    st_lpush("dw_z", cz + sel(burst, 40.0 + rand() * 30.0, 80.0 + rand() * 120.0))
+    st_lpush("dw_k", k)
+    st_lpush("dw_s", 1.2 + rand() * sel(burst, 3.5, 2.2))
+    st_lpush("dw_r", rand() * 6.283)
+    st_lpush("dw_h", rand())
+    st_lpush("dw_v", (rand() - 0.5) * 3.0)
+    # some polyhedra are glass: a faceted additive body under the wire
+    st_lpush("dw_g", sel(k <= 3.0 && rand() < 0.45, 1.0, 0.0))
+    return 0.0
+}
+# a graffiti word in the tunnel: big wire letters, tumbling slowly toward the camera
+fn dz_graffiti(word, glyphs) {
+    if st_llen("dg_x") > 6.0 { return 0.0 }
+    bind cz = st_get("dz_camz", 0.0)
+    bind a = rand() * 6.283
+    st_lpush("dg_x", cos(a) * (2.0 + rand() * 5.0) - len(word) * 0.9)
+    st_lpush("dg_y", sin(a) * (2.0 + rand() * 4.0))
+    st_lpush("dg_z", cz + 70.0 + rand() * 30.0)
+    st_lpush("dg_w", word)
+    st_lpush("dg_r", (rand() - 0.5) * 0.9)
+    st_lpush("dg_h", rand())
+    st_lpush("dg_f", sel(glyphs, 1.0, 0.0))
+    st_lpush("dg_s", 2.2 + rand() * 1.8)
+    return 0.0
+}
+fn dz_words() { return ["DANCE", "LING", "FEEL IT", "PULSE", "NEON", "SYNC", "RESONATE", "BREAK IT", "ZONE", "LOVE", "灵", "舞", "ダンス", "律動", "FLOW", "HYPER", "GLOW", "RISE"] }
+# victory shards: faceted crystals bursting out of the middle of the tunnel
+fn dz_shards_burst(n, fail) {
+    bind cz = st_get("dz_camz", 0.0)
+    bind i = 0.0
+    while i < n {
+        bind a = rand() * 6.283
+        bind b = (rand() - 0.5) * 2.0
+        bind sp = 6.0 + rand() * 18.0
+        st_lpush("dv_x", 0.0)
+        st_lpush("dv_y", 0.0)
+        st_lpush("dv_z", cz + 34.0)
+        st_lpush("dv_vx", cos(a) * sp)
+        st_lpush("dv_vy", sin(a) * sp * 0.8 + b * 3.0)
+        st_lpush("dv_vz", (rand() - 0.3) * sp)
+        st_lpush("dv_r", rand() * 6.283)
+        st_lpush("dv_h", sel(fail, 0.0 - 1.0, rand()))
+        st_lpush("dv_s", 0.5 + rand() * 1.4)
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+
+# victory shards fly and tumble (and fall, on a failure); also used by Ling Hazard
+fn dz_shards_step(dt) {
+    bind cz = st_get("dz_camz", 0.0)
+    bind vk = ["dv_x", "dv_y", "dv_z", "dv_vx", "dv_vy", "dv_vz", "dv_r", "dv_h", "dv_s"]
+    bind i = st_llen("dv_x") - 1.0
+    while i >= 0.0 {
+        bind fail = st_lget("dv_h", i) < 0.0
+        st_lset("dv_vy", i, st_lget("dv_vy", i) + dt * sel(fail, 30.0, 2.0))
+        st_lset("dv_x", i, st_lget("dv_x", i) + st_lget("dv_vx", i) * dt)
+        st_lset("dv_y", i, st_lget("dv_y", i) + st_lget("dv_vy", i) * dt)
+        st_lset("dv_z", i, st_lget("dv_z", i) + st_lget("dv_vz", i) * dt)
+        st_lset("dv_r", i, st_lget("dv_r", i) + dt * 2.5)
+        if st_lget("dv_z", i) < cz - 80.0 || st_lget("dv_z", i) > cz + 400.0 || abs(st_lget("dv_y", i)) > 60.0 { dz_ldel_all(vk, i) }
+        bind i = i - 1.0
+    }
+    return 0.0
+}
+fn dz_world_step(dt) {
+    bind cz = st_get("dz_camz", 0.0)
+    bind sk = ["dw_x", "dw_y", "dw_z", "dw_k", "dw_s", "dw_r", "dw_h", "dw_v", "dw_g"]
+    bind i = st_llen("dw_x") - 1.0
+    while i >= 0.0 {
+        if st_lget("dw_z", i) < cz - 4.0 { dz_ldel_all(sk, i) } else { st_lset("dw_r", i, st_lget("dw_r", i) + dt * st_lget("dw_v", i)) }
+        bind i = i - 1.0
+    }
+    while st_llen("dw_x") < 14.0 { dz_shape_spawn(false) }
+    bind gk = ["dg_x", "dg_y", "dg_z", "dg_w", "dg_r", "dg_h", "dg_f", "dg_s"]
+    bind i = st_llen("dg_x") - 1.0
+    while i >= 0.0 {
+        if st_lget("dg_z", i) < cz + 2.0 { dz_ldel_all(gk, i) }
+        bind i = i - 1.0
+    }
+    # crystal shards lining the tunnel walls, every few units ahead
+    bind ck = ["dc_a", "dc_z", "dc_s", "dc_r", "dc_h"]
+    bind i = st_llen("dc_z") - 1.0
+    while i >= 0.0 {
+        if st_lget("dc_z", i) < cz - 6.0 { dz_ldel_all(ck, i) }
+        bind i = i - 1.0
+    }
+    bind far = max(st_get("dz_crys_far", cz), cz)
+    while far < cz + 200.0 {
+        bind far = far + 5.0 + rand() * 6.0
+        st_lpush("dc_a", rand() * 6.283)
+        st_lpush("dc_z", far)
+        st_lpush("dc_s", 1.6 + rand() * 2.8)
+        st_lpush("dc_r", rand() * 6.283)
+        st_lpush("dc_h", rand() * 0.18)
+    }
+    st_set("dz_crys_far", far)
+    dz_shards_step(dt)
+    # a word every two bars
+    bind bar = floor(dz_beat() / 8.0)
+    if bar != st_get("dz_lastbar", 0.0 - 1.0) {
+        st_set("dz_lastbar", bar)
+        bind ws = dz_words()
+        dz_graffiti(list_get(ws, floor(rand() * len(ws) * 0.999)), rand() < 0.3)
+    }
+    st_set("dz_kick", max(0.0, st_get("dz_kick", 0.0) - dt * 5.0))
+    st_set("dz_snare", max(0.0, st_get("dz_snare", 0.0) - dt * 4.0))
+    st_set("dz_hat", max(0.0, st_get("dz_hat", 0.0) - dt * 8.0))
+    st_set("dz_flashall", max(0.0, st_get("dz_flashall", 0.0) - dt * 3.0))
+    return 0.0
+}
+
+# the victory shards (additive faceted crystals); also used by Ling Hazard
+fn dance_shards_native() {
+    bind t = st_get("dz_clock", 0.0)
+    bind i = 0.0
+    while i < st_llen("dv_x") {
+        bind h = st_lget("dv_h", i)
+        bind c = c_rgb(90.0, 80.0, 90.0)
+        if h >= 0.0 { bind c = dz_hue(h + t * 0.5) }
+        bind r = st_lget("dv_r", i)
+        plat_tm_solid(9.0, st_lget("dv_x", i), st_lget("dv_y", i), st_lget("dv_z", i), st_lget("dv_s", i), r, r * 1.3, r * 0.7, c, 1.0, 1.0, 2.4)
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn dance_world_native() {
+    if !dance_on() { return 0.0 }
+    bind t = st_get("dz_clock", 0.0)
+    bind cz = st_get("dz_camz", 0.0)
+    bind kick = st_get("dz_kick", 0.0)
+    bind snare = st_get("dz_snare", 0.0)
+    bind en = dz_energy()
+    bind hs = st_get("dz_hueshift", 0.0) + t * 0.05
+    bind failing = st_get("dz_screen", "") == "victory" && st_get("dz_vic", "") == "fail"
+    # faceted crystals along the walls: dark-to-bright facets of the song's colour
+    bind i = 0.0
+    while i < st_llen("dc_z") {
+        bind z = st_lget("dc_z", i)
+        bind d = z - cz
+        if d > 2.0 && d < 190.0 {
+            bind a = st_lget("dc_a", i)
+            bind fade = clampf(1.0 - d / 190.0, 0.0, 1.0)
+            bind c = dz_scale(dz_hue(hs + 0.33 + st_lget("dc_h", i)), (0.35 + 0.5 * fade) * (0.75 + 0.5 * kick))
+            if failing { bind c = c_rgb(70.0, 60.0, 70.0) }
+            bind r = st_lget("dc_r", i)
+            plat_tm_solid(9.0, cos(a) * 17.5, sin(a) * 17.5, z, st_lget("dc_s", i), r, a + 1.5708, r * 0.5, c, 0.9, 0.0, 2.6)
+        }
+        bind i = i + 1.0
+    }
+    plat_blend(1.0)
+    # the tunnel: hexagon / octagon rings every 10 units, rotating, flashing on kicks
+    bind base = floor(cz / 10.0) * 10.0
+    bind i = 0.0
+    while i < 22.0 {
+        bind z = base + i * 10.0
+        bind d = z - cz
+        if d > 1.0 {
+            bind fade = clampf(1.0 - d / 220.0, 0.0, 1.0)
+            bind k = 0.35 + 0.65 * kick * clampf(1.0 - d / 120.0, 0.0, 1.0) + 0.3 * en
+            bind col = dz_scale(dz_hue(hs + z * 0.004), fade * k)
+            if failing { bind col = dz_scale(c_rgb(255.0, 40.0, 60.0), fade * 0.6) }
+            bind sides = sel(floor(z / 10.0) % 2.0 < 1.0, 6.0, 8.0)
+            plat_tm_wire(6.0, 0.0, 0.0, z, 16.0 + 2.5 * kick, 0.0, 0.0, z * 0.01 + t * 0.25, col, sides, 0.0)
+            if floor(z / 10.0) % 4.0 < 1.0 { plat_tm_wire(6.0, 0.0, 0.0, z, 11.0, 0.0, 0.0, 0.0 - z * 0.013 - t * 0.4, dz_scale(col, 0.6), 3.0, 0.0) }
+        }
+        bind i = i + 1.0
+    }
+    bind gz = floor(cz / 40.0) * 40.0
+    bind g = 0.0
+    while g < 6.0 {
+        bind z = gz + g * 40.0 + 20.0
+        bind fade = clampf(1.0 - (z - cz) / 240.0, 0.0, 1.0)
+        plat_tm_wire(8.0, 0.0, 13.0, z, 20.0, 0.0, 0.0, 0.0, dz_scale(dz_hue(hs + 0.5), 0.35 * fade * (0.6 + kick)), 6.0, 0.0)
+        bind g = g + 1.0
+    }
+    # floating polyhedra, swelling on the kick; the glass ones get a faceted additive body
+    bind i = 0.0
+    while i < st_llen("dw_x") {
+        bind z = st_lget("dw_z", i)
+        bind fade = clampf(1.0 - (z - cz) / 200.0, 0.0, 1.0) * clampf((z - cz) / 30.0, 0.15, 1.0)
+        bind r = st_lget("dw_r", i)
+        bind col = dz_scale(dz_hue(st_lget("dw_h", i) + hs), fade * (0.55 + 0.45 * snare + 0.4 * kick))
+        bind sz = st_lget("dw_s", i) * (1.0 + 0.35 * kick)
+        if st_lget("dw_g", i) > 0.5 { plat_tm_solid(st_lget("dw_k", i), st_lget("dw_x", i), st_lget("dw_y", i), z, sz * 0.98, r, r * 0.7, r * 0.3, dz_scale(col, 0.55), 1.0, 1.0, 1.0) }
+        plat_tm_wire(st_lget("dw_k", i), st_lget("dw_x", i), st_lget("dw_y", i), z, sz, r, r * 0.7, r * 0.3, col, 10.0, sel(fade > 0.7, 1.0, 0.0))
+        bind i = i + 1.0
+    }
+    dance_shards_native()
+    # graffiti words
+    bind i = 0.0
+    while i < st_llen("dg_x") {
+        bind z = st_lget("dg_z", i)
+        bind fade = clampf(1.0 - (z - cz) / 110.0, 0.0, 1.0)
+        bind col = dz_scale(dz_hue(st_lget("dg_h", i) + t * 0.3), fade * (0.8 + 0.5 * kick))
+        bind f = sel(st_lget("dg_f", i) > 0.5, st_get("dz_glyph", 0.0), st_get("dz_font", 0.0))
+        bind a = st_lget("dg_r", i) + sin(t * 0.7 + i) * 0.15
+        bind sz = st_lget("dg_s", i) * (1.0 + 0.15 * kick)
+        plat_color(col)
+        plat_text3d(f, st_lget("dg_x", i), st_lget("dg_y", i), z, cos(a), sin(a), 0.0, sin(a), 0.0 - cos(a), 0.0, sz, st_lget("dg_w", i))
+        plat_text3d(f, st_lget("dg_x", i) + 0.06, st_lget("dg_y", i) + 0.06, z, cos(a), sin(a), 0.0, sin(a), 0.0 - cos(a), 0.0, sz, st_lget("dg_w", i))
+        bind i = i + 1.0
+    }
+    plat_pfx_draw()
+    plat_blend(0.0)
+    return 0.0
+}
+
+# ── input ────────────────────────────────────────────────────────────────────
+fn dz_pad_pressed(b) { return plat_gamepad_button(b) && st_get("dz_padw" + num_str(b), 0.0) < 0.5 }
+fn dz_pressed_lane(n) {
+    if n == 0.0 { return key_pressed("left") || key_pressed("a") || dz_pad_pressed(2.0) }
+    if n == 1.0 { return key_pressed("down") || key_pressed("s") || dz_pad_pressed(0.0) }
+    if n == 2.0 { return key_pressed("up") || key_pressed("w") || dz_pad_pressed(3.0) }
+    return key_pressed("right") || key_pressed("d") || dz_pad_pressed(1.0)
+}
+fn dz_held_lane(n) {
+    if n == 0.0 { return key_down("left") || key_down("a") || plat_gamepad_button(2.0) || plat_gamepad_lx() < 0.0 - 0.5 }
+    if n == 1.0 { return key_down("down") || key_down("s") || plat_gamepad_button(0.0) || plat_gamepad_ly() > 0.5 }
+    if n == 2.0 { return key_down("up") || key_down("w") || plat_gamepad_button(3.0) || plat_gamepad_ly() < 0.0 - 0.5 }
+    return key_down("right") || key_down("d") || plat_gamepad_button(1.0) || plat_gamepad_lx() > 0.5
+}
+fn dz_pad_latch() {
+    bind b = 0.0
+    while b < 8.0 {
+        st_set("dz_padw" + num_str(b), sel(plat_gamepad_button(b), 1.0, 0.0))
+        bind b = b + 1.0
+    }
+    return 0.0
+}
+fn dz_menu_up() { return key_pressed("up") || key_pressed("w") }
+fn dz_menu_down() { return key_pressed("down") || key_pressed("s") }
+fn dz_menu_left() { return key_pressed("left") || key_pressed("a") }
+fn dz_menu_right() { return key_pressed("right") || key_pressed("d") }
+fn dz_menu_ok() { return key_pressed("enter") || key_pressed("space") || dz_pad_pressed(7.0) || dz_pad_pressed(0.0) }
+fn dz_menu_back() { return key_pressed("escape") || key_pressed("backspace") || dz_pad_pressed(6.0) }
+fn dz_auto() { return st_get("game_autoplay", 0.0) > 0.5 }
+
+# ── update ───────────────────────────────────────────────────────────────────
+fn dance_update(dt) {
+    if !dance_on() { return 0.0 }
+    bind dt = min(dt, 0.05)
+    st_set("dz_st", st_get("dz_st", 0.0) + dt)
+    bind sc = st_get("dz_screen", "title")
+    dz_clock_step(dt)
+    if sc == "play" { dz_play_update(dt) }
+    else if sc == "select" { dz_select_update(dt) }
+    else if sc == "options" { dz_options_update(dt) }
+    else if sc == "results" { dz_results_update(dt) }
+    else if sc == "victory" { dz_victory_update(dt) }
+    else if sc == "stagein" { dz_stagein_update(dt) }
+    else if sc == "course" { dz_course_update(dt) }
+    else if sc == "gameover" { dz_gameover_update(dt) }
+    else if sc == "achievements" || sc == "records" { dz_info_update(dt) }
+    else { dz_title_update(dt) }
+    dz_pad_latch()
+    bind t = st_get("dz_clock", 0.0)
+    dz_events(t)
+    dz_spectrum(dt)
+    dz_world_step(dt)
+    plat_pfx_step(dt, 0.0, 0.0, 1000000.0, 0.0)
+    # toasts: one at a time, three seconds each
+    if st_llen("dz_toast") > 0.0 {
+        if st_get("dz_toast_t", 0.0) == 0.0 { dz_sfx("combo", 0.5, 1.2) }
+        st_set("dz_toast_t", st_get("dz_toast_t", 0.0) + dt)
+        if st_get("dz_toast_t", 0.0) > 3.0 {
+            st_ldel("dz_toast", 0.0)
+            st_set("dz_toast_t", 0.0)
+        }
+    }
+    # the camera flies the tunnel at the tempo, punched by kicks, faster in celebration
+    bind boost = 1.0
+    if sc == "victory" && st_get("dz_vic", "") != "fail" { bind boost = 2.2 }
+    bind cz = st_get("dz_camz", 0.0) + dt * (st_get("dz_bpm", 120.0) / 60.0) * 10.0 * (1.0 + 0.6 * st_get("dz_kick", 0.0)) * boost
+    st_set("dz_camz", cz)
+    bind sway = sin(t * 0.37) * 2.0
+    bind bob = cos(t * 0.29) * 1.4
+    cam_look_at(sway, bob, cz, sway * 0.3, bob * 0.3, cz + 30.0, 1.0 + 0.25 * st_get("dz_kick", 0.0))
+    return 0.0
+}
+
+fn dz_title_items() { return ["GAME START", "FREE PLAY", "NONSTOP", "CHALLENGE", "ACHIEVEMENTS", "RECORDS", "EXIT"] }
+fn dz_title_update(dt) {
+    bind items = dz_title_items()
+    bind n = len(items)
+    bind i = st_get("dz_menu_i", 0.0)
+    if dz_menu_up() { bind i = (i + n - 1.0) % n  dz_sfx("move", 0.6, 1.0) }
+    if dz_menu_down() { bind i = (i + 1.0) % n  dz_sfx("move", 0.6, 1.0) }
+    st_set("dz_menu_i", i)
+    st_set("dz_title_i", i)
+    if dz_menu_ok() || (dz_auto() && st_get("dz_st", 0.0) > 1.5) {
+        dz_sfx("select", 0.8, 1.0)
+        bind it = list_get(items, i)
+        if it == "GAME START" { dz_session("standard") }
+        else if it == "FREE PLAY" { dz_session("free") }
+        else if it == "NONSTOP" { dz_session("nonstop") }
+        else if it == "CHALLENGE" { dz_session("challenge") }
+        else if it == "ACHIEVEMENTS" { dz_goto("achievements") }
+        else if it == "RECORDS" { dz_goto("records") }
+        else if st_get("game_embedded", 0.0) < 0.5 { st_set("game_quit", 1.0) }
+    } else if dz_menu_back() && st_get("game_embedded", 0.0) < 0.5 {
+        st_set("game_quit", 1.0)
+    }
+    return 0.0
+}
+fn dz_info_update(dt) {
+    if dz_menu_up() { st_set("dz_scroll", max(0.0, st_get("dz_scroll", 0.0) - 1.0)) }
+    if dz_menu_down() { st_set("dz_scroll", st_get("dz_scroll", 0.0) + 1.0) }
+    if dz_menu_back() || dz_menu_ok() {
+        dz_sfx("back", 0.7, 1.0)
+        dz_goto("title")
+    }
+    return 0.0
+}
+
+# a session: GAME START has three stages (and maybe an extra), courses go to the course select
+fn dz_session(mode) {
+    st_set("dz_mode", mode)
+    st_set("dz_stage", 1.0)
+    st_set("dz_extra", 0.0)
+    st_set("dz_sess_kcal", 0.0)
+    st_set("dz_sess_songs", 0.0)
+    st_set("dz_course_ids", [])
+    st_lclear("dz_newach")
+    if mode == "nonstop" || mode == "challenge" { dz_goto("course") }
+    else if mode == "standard" { dz_stagein() }
+    else { dz_goto("select") }
+    return 0.0
+}
+fn dz_stage_name() {
+    bind m = st_get("dz_mode", "free")
+    if m == "free" { return "FREE PLAY" }
+    if m == "nonstop" || m == "challenge" { return sel(m == "nonstop", "NONSTOP", "CHALLENGE") + "  " + num_str(st_get("dz_course_i", 0.0) + 1.0) + " / " + num_str(len(st_get("dz_course_ids", []))) }
+    if st_get("dz_extra", 0.0) > 0.5 { return "EXTRA STAGE" }
+    bind s = st_get("dz_stage", 1.0)
+    if s >= 3.0 { return "FINAL STAGE" }
+    return list_get(["1ST STAGE", "2ND STAGE"], s - 1.0)
+}
+fn dz_stagein() {
+    st_set("dz_screen", "stagein")
+    st_set("dz_st", 0.0)
+    dz_sfx("ready", 0.5, 1.4)
+    return 0.0
+}
+fn dz_stagein_update(dt) {
+    if st_get("dz_st", 0.0) > 2.0 || (st_get("dz_st", 0.0) > 0.4 && dz_menu_ok()) {
+        if st_get("dz_extra", 0.0) > 0.5 { st_set("dz_diff", 4.0) }
+        dz_goto("select")
+    }
+    return 0.0
+}
+
+fn dz_select_update(dt) {
+    bind n = len(dz_songs())
+    if n < 1.0 { return 0.0 }
+    bind moved = false
+    if dz_menu_up() { st_set("dz_sel", (st_get("dz_sel", 0.0) + n - 1.0) % n)  bind moved = true }
+    if dz_menu_down() { st_set("dz_sel", (st_get("dz_sel", 0.0) + 1.0) % n)  bind moved = true }
+    if st_get("dz_extra", 0.0) < 0.5 {
+        if dz_menu_left() { st_set("dz_diff", max(0.0, st_get("dz_diff", 2.0) - 1.0))  dz_sfx("move", 0.6, 0.9) }
+        if dz_menu_right() { st_set("dz_diff", min(4.0, st_get("dz_diff", 2.0) + 1.0))  dz_sfx("move", 0.6, 1.1) }
+    }
+    if key_pressed("q") { dz_opt_step("speed", 0.0 - 1.0)  dz_sfx("move", 0.5, 0.8) }
+    if key_pressed("e") { dz_opt_step("speed", 1.0)  dz_sfx("move", 0.5, 1.2) }
+    if key_pressed("tab") || key_pressed("o") {
+        dz_sfx("select", 0.6, 1.3)
+        st_set("dz_screen", "options")
+        st_set("dz_st", 0.0)
+        return 0.0
+    }
+    if moved {
+        dz_sfx("move", 0.6, 1.0)
+        st_set("dz_sel_t", st_get("dz_st", 0.0))
+        st_set("dz_prev_pending", 1.0)
+    }
+    if st_get("dz_prev_pending", 0.0) > 0.5 && st_get("dz_st", 0.0) - st_get("dz_sel_t", 0.0) > 0.35 {
+        st_set("dz_prev_pending", 0.0)
+        dz_preview(dz_song_id(), 0.35)
+    }
+    if dz_menu_ok() || (dz_auto() && st_get("dz_st", 0.0) > 2.0) {
+        dz_sfx("select", 0.9, 1.0)
+        st_set("dz_course_ids", [])
+        dz_start_song(dz_song_id(), list_get(dz_diffs(), st_get("dz_diff", 2.0)), false)
+    } else if dz_menu_back() {
+        dz_sfx("back", 0.7, 1.0)
+        dz_goto("title")
+    }
+    return 0.0
+}
+
+fn dz_options_update(dt) {
+    bind rows = dz_opt_rows()
+    bind n = len(rows)
+    bind i = st_get("dz_opt_i", 0.0)
+    if dz_menu_up() { bind i = (i + n - 1.0) % n  dz_sfx("move", 0.5, 1.0) }
+    if dz_menu_down() { bind i = (i + 1.0) % n  dz_sfx("move", 0.5, 1.0) }
+    st_set("dz_opt_i", i)
+    if dz_menu_left() { dz_opt_step(list_get(rows, i), 0.0 - 1.0)  dz_sfx("move", 0.5, 0.9) }
+    if dz_menu_right() { dz_opt_step(list_get(rows, i), 1.0)  dz_sfx("move", 0.5, 1.1) }
+    if dz_menu_back() || dz_menu_ok() || key_pressed("tab") {
+        dz_sfx("back", 0.6, 1.0)
+        st_set("dz_screen", "select")
+        st_set("dz_st", 0.0)
+    }
+    return 0.0
+}
+
+fn dz_course_update(dt) {
+    bind cs = dz_courses()
+    bind n = len(cs)
+    bind i = st_get("dz_course_sel", 0.0)
+    if dz_menu_up() { bind i = (i + n - 1.0) % n  dz_sfx("move", 0.6, 1.0) }
+    if dz_menu_down() { bind i = (i + 1.0) % n  dz_sfx("move", 0.6, 1.0) }
+    st_set("dz_course_sel", i)
+    if dz_menu_left() { st_set("dz_diff", max(0.0, st_get("dz_diff", 2.0) - 1.0))  dz_sfx("move", 0.6, 0.9) }
+    if dz_menu_right() { st_set("dz_diff", min(4.0, st_get("dz_diff", 2.0) + 1.0))  dz_sfx("move", 0.6, 1.1) }
+    if dz_menu_ok() || (dz_auto() && st_get("dz_st", 0.0) > 2.0) {
+        bind ids = dz_course_songs(list_get(cs, i))
+        if len(ids) > 0.0 {
+            dz_sfx("select", 0.9, 1.0)
+            st_set("dz_course_ids", ids)
+            st_set("dz_course_name", list_get(list_get(cs, i), 0))
+            st_set("dz_course_i", 0.0)
+            dz_start_song(list_get(ids, 0), list_get(dz_diffs(), st_get("dz_diff", 2.0)), false)
+        }
+    } else if dz_menu_back() {
+        dz_sfx("back", 0.7, 1.0)
+        dz_goto("title")
+    }
+    return 0.0
+}
+
+# start a song; `carry` keeps the gauge, combo and counts (the next song of a course)
+fn dz_start_song(id, diff, carry) {
+    plat_music_stop()
+    bind dn = diff
+    if !dz_has_chart(id, dn) { bind dn = "hard" }
+    if !dz_has_chart(id, dn) { bind dn = "normal" }
+    dz_load(id, dn, true)
+    st_set("dz_song", id)
+    st_set("dz_diffname", dn)
+    if !carry {
+        bind keys = ["dz_score_pts", "dz_combo", "dz_maxcombo", "dz_jm", "dz_jp", "dz_jg", "dz_jo", "dz_jx", "dz_hok", "dz_hng", "dz_items", "dz_fast", "dz_slow", "dz_ex", "dz_worst"]
+        bind i = 0.0
+        while i < len(keys) {
+            st_set(list_get(keys, i), 0.0)
+            bind i = i + 1.0
+        }
+        st_set("dz_life", 0.5)
+        st_set("dz_lives", sel(dz_gauge() == "life4", 4.0, 1.0))
+    }
+    st_set("dz_steps_song", 0.0)
+    st_set("dz_next", 0.0)
+    st_set("dz_fail", 0.0)
+    st_set("dz_end_t", 0.0)
+    st_set("dz_judge", "")
+    st_set("dz_judge_t", 0.0 - 9.0)
+    bind holds = 0.0
+    bind i = 0.0
+    while i < st_llen("dn_h") {
+        if st_lget("dn_h", i) > 0.0 { bind holds = holds + 1.0 }
+        bind i = i + 1.0
+    }
+    st_set("dz_items", st_get("dz_items", 0.0) + max(1.0, st_llen("dn_t") + holds))
+    st_set("dz_clock", 0.0 - 2.4)
+    st_set("dz_music_on", 0.0)
+    st_set("dz_started", 0.0)
+    st_set("dz_prev_id", "")
+    dz_events_seek(0.0)
+    dz_sfx("ready", 0.7, 1.0)
+    st_set("dz_screen", "play")
+    st_set("dz_st", 0.0)
+    return 0.0
+}
+
+fn dz_win(k) { return list_get([0.025, 0.05, 0.095, 0.14, 0.18], k) }
+fn dz_judge_name(k) { return list_get(["MARVELOUS", "PERFECT", "GREAT", "GOOD", "MISS"], k) }
+
+fn dz_play_update(dt) {
+    bind t = st_get("dz_clock", 0.0)
+    if st_get("dz_started", 0.0) < 0.5 && t >= 0.0 {
+        st_set("dz_started", 1.0)
+        st_set("dz_music_on", 1.0)
+        if st_get("dz_mid", 0.0 - 1.0) >= 0.0 {
+            plat_music_volume(1.0)
+            plat_music_play(st_get("dz_mid", 0.0))
+            plat_music_seek(0.0)
+        }
+        dz_sfx("go", 0.8, 1.0)
+        st_set("dz_flashall", 1.0)
+    }
+    if dz_menu_back() {
+        dz_sfx("back", 0.7, 1.0)
+        plat_music_stop()
+        st_set("dz_music_on", 0.0)
+        if st_get("dz_mode", "free") == "free" { dz_goto("select") } else { dz_goto("title") }
+        return 0.0
+    }
+    bind auto = dz_auto()
+    bind tj = t - dz_opt("offset")
+    bind n = st_llen("dn_t")
+    bind lane = 0.0
+    while lane < 4.0 {
+        bind press = dz_pressed_lane(lane)
+        if press { st_set("dz_lane_t" + num_str(lane), t) }
+        if press && !auto { dz_try_hit(lane, tj) }
+        bind lane = lane + 1.0
+    }
+    bind i = st_get("dz_next", 0.0)
+    bind first_live = 0.0 - 1.0
+    bind go = true
+    while go {
+        if i >= n {
+            bind go = false
+        } else {
+            bind nt = st_lget("dn_t", i)
+            if nt - tj > 0.2 {
+                bind go = false
+            } else {
+                bind s = st_lget("dn_s", i)
+                bind ln = st_lget("dn_l", i)
+                if s == 0.0 {
+                    if auto && tj >= nt { dz_hit(i, 0.0, 0.0) }
+                    else if tj - nt > dz_win(4) { dz_miss(i) }
+                } else if s == 3.0 {
+                    bind held = dz_held_lane(ln) || auto
+                    if held { st_set("dz_rel" + num_str(ln), tj) }
+                    if !held && tj - st_get("dz_rel" + num_str(ln), tj) > 0.12 {
+                        st_lset("dn_s", i, 5.0)
+                        st_set("dz_hng", st_get("dz_hng", 0.0) + 1.0)
+                        st_set("dz_combo", 0.0)
+                        st_set("dz_worst", 4.0)
+                        dz_damage(0.04)
+                        dz_show_judge(4.0, 0.0)
+                    } else if tj >= nt + st_lget("dn_h", i) {
+                        st_lset("dn_s", i, 4.0)
+                        st_set("dz_hok", st_get("dz_hok", 0.0) + 1.0)
+                        st_set("dz_score_pts", st_get("dz_score_pts", 0.0) + 1.0)
+                        st_set("dz_ex", st_get("dz_ex", 0.0) + 3.0)
+                        dz_prof_add("freeze", 1.0)
+                        dz_life(0.01)
+                        dz_sfx("release", 0.5, dz_pitch(ln + 2.0))
+                        st_set("dz_flash" + num_str(ln), 1.0)
+                    }
+                }
+                bind s = st_lget("dn_s", i)
+                if first_live < 0.0 && (s == 0.0 || s == 3.0) { bind first_live = i }
+                bind i = i + 1.0
+            }
+        }
+    }
+    if first_live >= 0.0 { st_set("dz_next", first_live) } else { st_set("dz_next", i) }
+    # the end: fail on an empty gauge, clear after the last note and the music
+    bind dead = st_get("dz_life", 0.5) <= 0.0
+    if dz_gauge() != "normal" { bind dead = st_get("dz_lives", 1.0) <= 0.0 }
+    if dead && st_get("dz_fail", 0.0) < 0.5 && st_get("dz_end_t", 0.0) == 0.0 {
+        st_set("dz_fail", 1.0)
+        st_set("dz_end_t", t)
+        plat_music_stop()
+        st_set("dz_music_on", 0.0)
+        dz_sfx("fail", 0.9, 1.0)
+    }
+    bind last = 0.0
+    if n > 0.0 { bind last = st_lget("dn_t", n - 1.0) + st_lget("dn_h", n - 1.0) }
+    if st_get("dz_fail", 0.0) < 0.5 && st_get("dz_end_t", 0.0) == 0.0 && t > last + 2.0 && (t > st_get("dz_len", 0.0) - 0.2 || t > last + 6.0) {
+        st_set("dz_end_t", t)
+    }
+    if st_get("dz_end_t", 0.0) != 0.0 && t - st_get("dz_end_t", 0.0) > sel(st_get("dz_fail", 0.0) > 0.5, 1.2, 0.3) {
+        dz_song_done()
+    }
+    bind lane = 0.0
+    while lane < 4.0 {
+        st_set("dz_flash" + num_str(lane), max(0.0, st_get("dz_flash" + num_str(lane), 0.0) - dt * 4.0))
+        bind lane = lane + 1.0
+    }
+    return 0.0
+}
+
+fn dz_try_hit(lane, tj) {
+    bind n = st_llen("dn_t")
+    bind i = st_get("dz_next", 0.0)
+    bind best = 0.0 - 1.0
+    bind go = true
+    while go {
+        if i >= n {
+            bind go = false
+        } else if st_lget("dn_t", i) - tj > dz_win(3) {
+            bind go = false
+        } else {
+            if best < 0.0 && st_lget("dn_l", i) == lane && st_lget("dn_s", i) == 0.0 && abs(st_lget("dn_t", i) - tj) <= dz_win(3) { bind best = i }
+            bind i = i + 1.0
+        }
+    }
+    if best < 0.0 { return 0.0 }
+    bind sd = st_lget("dn_t", best) - tj
+    bind d = abs(sd)
+    bind k = 3.0
+    if d <= dz_win(2) { bind k = 2.0 }
+    if d <= dz_win(1) { bind k = 1.0 }
+    if d <= dz_win(0) { bind k = 0.0 }
+    dz_hit(best, k, sd)
+    return 0.0
+}
+
+# the song's pentatonic scale from its key: hits play these notes (the hit sample is a C)
+fn dz_pitch(deg) {
+    bind steps = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0]
+    bind s = list_get(steps, floor(deg) % 8.0) + st_get("dz_key", 0.0)
+    if s > 11.0 { bind s = s - 12.0 }
+    return pow(2.0, s / 12.0)
+}
+
+fn dz_hit(i, k, sd) {
+    bind ln = st_lget("dn_l", i)
+    st_set("dz_score_pts", st_get("dz_score_pts", 0.0) + list_get([1.0, 0.95, 0.6, 0.25], k))
+    st_set("dz_ex", st_get("dz_ex", 0.0) + list_get([3.0, 2.0, 1.0, 0.0], k))
+    bind jk = list_get(["dz_jm", "dz_jp", "dz_jg", "dz_jo"], k)
+    st_set(jk, st_get(jk, 0.0) + 1.0)
+    st_set("dz_worst", max(st_get("dz_worst", 0.0), k))
+    if k > 0.0 {
+        if sd > 0.0 { st_set("dz_fast", st_get("dz_fast", 0.0) + 1.0) } else { st_set("dz_slow", st_get("dz_slow", 0.0) + 1.0) }
+    }
+    dz_life(list_get([0.012, 0.01, 0.004, 0.0], k))
+    st_set("dz_combo", st_get("dz_combo", 0.0) + 1.0)
+    st_set("dz_maxcombo", max(st_get("dz_maxcombo", 0.0), st_get("dz_combo", 0.0)))
+    st_set("dz_combo_t", st_get("dz_clock", 0.0))
+    st_set("dz_steps_song", st_get("dz_steps_song", 0.0) + 1.0)
+    dz_prof_add("steps", 1.0)
+    dz_prof_add("hits", 1.0)
+    if st_lget("dn_h", i) > 0.0 {
+        st_lset("dn_s", i, 3.0)
+        st_set("dz_rel" + num_str(ln), st_get("dz_clock", 0.0))
+        dz_sfx("lock", 0.5, 1.0)
+    } else {
+        st_lset("dn_s", i, 1.0)
+    }
+    dz_show_judge(k, sd)
+    st_set("dz_flash" + num_str(ln), 1.0)
+    dz_sfx("hit", 0.42, dz_pitch(ln + floor(st_get("dz_combo", 0.0) / 8.0) % 4.0))
+    bind cz = st_get("dz_camz", 0.0)
+    plat_pfx_burst((ln - 1.5) * 3.2, 0.0 - 3.5, cz + 24.0, 14.0 - k * 3.0, 9.0, 0.6, 0.6, 0.0, dz_hue(ln * 0.25 + st_get("dz_clock", 0.0) * 0.2), dz_white(), 0.0, 0.0, 0.0, 0.0, 0.0)
+    bind c = st_get("dz_combo", 0.0)
+    if c > 0.0 && c % 50.0 == 0.0 {
+        dz_sfx("combo", 0.6, 1.0)
+        dz_graffiti(num_str(c) + " COMBO", false)
+        st_set("dz_flashall", 0.6)
+    }
+    return 0.0
+}
+fn dz_miss(i) {
+    st_lset("dn_s", i, 2.0)
+    st_set("dz_jx", st_get("dz_jx", 0.0) + 1.0)
+    st_set("dz_combo", 0.0)
+    st_set("dz_worst", 4.0)
+    dz_prof_add("steps", 1.0)
+    dz_damage(sel(st_get("dz_diff", 2.0) < 1.5, 0.035, 0.06))
+    dz_show_judge(4.0, 0.0)
+    dz_sfx("miss", 0.35, 1.0)
+    return 0.0
+}
+fn dz_life(d) {
+    if dz_gauge() == "normal" { st_set("dz_life", clampf(st_get("dz_life", 0.5) + d, 0.0, 1.0)) }
+    return 0.0
+}
+# a miss or a dropped freeze: the normal gauge drains, the battery gauges lose a life
+fn dz_damage(d) {
+    if dz_gauge() == "normal" { st_set("dz_life", clampf(st_get("dz_life", 0.5) - d, 0.0, 1.0)) } else { st_set("dz_lives", st_get("dz_lives", 1.0) - 1.0) }
+    st_set("dz_hurt_t", st_get("dz_clock", 0.0))
+    return 0.0
+}
+fn dz_show_judge(k, sd) {
+    st_set("dz_judge", dz_judge_name(k))
+    st_set("dz_judge_k", k)
+    st_set("dz_judge_t", st_get("dz_clock", 0.0))
+    bind fs = ""
+    if k > 0.0 && k < 4.0 { bind fs = sel(sd > 0.0, "FAST", "SLOW") }
+    st_set("dz_judge_fs", fs)
+    return 0.0
+}
+
+# ── the end of a song ────────────────────────────────────────────────────────
+fn dz_score() { return floor(1000000.0 * st_get("dz_score_pts", 0.0) / max(1.0, st_get("dz_items", 1.0))) }
+fn dz_lamp(failed) {
+    if failed { return 1.0 }
+    if st_get("dz_jx", 0.0) + st_get("dz_hng", 0.0) == 0.0 {
+        bind w = st_get("dz_worst", 0.0)
+        if w <= 0.0 { return 7.0 }
+        if w <= 1.0 { return 6.0 }
+        if w <= 2.0 { return 5.0 }
+        return 4.0
+    }
+    if dz_gauge() == "life4" { return 3.0 }
+    return 2.0
+}
+# the song finished (or failed): a course moves on to its next song, otherwise the victory screen
+fn dz_song_done() {
+    bind failed = st_get("dz_fail", 0.0) > 0.5
+    plat_music_stop()
+    st_set("dz_music_on", 0.0)
+    bind kcal = st_get("dz_steps_song", 0.0) * 0.045 + st_get("dz_len", 0.0) / 60.0 * 1.2
+    st_set("dz_sess_kcal", st_get("dz_sess_kcal", 0.0) + kcal)
+    st_set("dz_sess_songs", st_get("dz_sess_songs", 0.0) + 1.0)
+    dz_prof_add("kcal", kcal)
+    dz_prof_add("plays", 1.0)
+    st_set("dzp_maxcombo", max(st_get("dzp_maxcombo", 0.0), st_get("dz_maxcombo", 0.0)))
+    bind k = dz_rec_key(st_get("dz_song", ""), st_get("dz_diffname", ""))
+    st_set("dzn_" + k, st_get("dzn_" + k, 0.0) + 1.0)
+    bind ids = st_get("dz_course_ids", [])
+    bind ci = st_get("dz_course_i", 0.0)
+    if len(ids) > 0.0 && !failed && ci + 1.0 < len(ids) {
+        st_set("dz_vic", "next")
+    } else {
+        st_set("dz_vic", list_get(["clear", "fail", "clear", "clear", "fc", "gfc", "pfc", "mfc"], dz_lamp(failed)))
+    }
+    st_set("dz_screen", "victory")
+    st_set("dz_st", 0.0)
+    st_set("dz_vic_beat", 0.0 - 1.0)
+    bind v = st_get("dz_vic", "")
+    if v == "fail" {
+        dz_shards_burst(18.0, true)
+    } else if v == "next" {
+        dz_sfx("clear", 0.6, 1.25)
+        dz_shards_burst(12.0, false)
+    } else {
+        if v == "clear" { dz_sfx("clear", 0.9, 1.0) } else { dz_sfx("full", 0.9, 1.0) }
+        dz_shards_burst(30.0, false)
+        st_set("dz_flashall", 1.0)
+    }
+    return 0.0
+}
+fn dz_victory_update(dt) {
+    bind v = st_get("dz_vic", "clear")
+    bind st = st_get("dz_st", 0.0)
+    # fireworks on every beat of the song's tempo, a shard burst every bar
+    bind b = floor(st * st_get("dz_bpm", 120.0) / 60.0)
+    if v != "fail" && b != st_get("dz_vic_beat", 0.0 - 1.0) {
+        st_set("dz_vic_beat", b)
+        bind cz = st_get("dz_camz", 0.0)
+        bind j = 0.0
+        while j < 2.0 {
+            bind a = rand() * 6.283
+            bind r = 4.0 + rand() * 9.0
+            plat_pfx_burst(cos(a) * r, sin(a) * r * 0.7, cz + 45.0 + rand() * 25.0, 90.0, 16.0, 1.3, 1.1, 0.0, dz_hue(rand()), dz_white(), 0.0, 0.3, 0.0, 0.0, 0.0)
+            bind j = j + 1.0
+        }
+        st_set("dz_kick", 1.0)
+        if b % 4.0 == 0.0 { dz_shards_burst(8.0, false) }
+    }
+    bind dur = 5.0
+    if v == "next" { bind dur = 2.8 }
+    if v == "fail" { bind dur = 3.5 }
+    if st > dur || (st > 1.0 && dz_menu_ok()) {
+        if v == "next" {
+            bind ids = st_get("dz_course_ids", [])
+            st_set("dz_course_i", st_get("dz_course_i", 0.0) + 1.0)
+            dz_start_song(list_get(ids, st_get("dz_course_i", 0.0)), st_get("dz_diffname", "normal"), true)
+        } else {
+            dz_finish()
+        }
+    }
+    return 0.0
+}
+
+fn dz_finish() {
+    bind failed = st_get("dz_fail", 0.0) > 0.5
+    bind score = dz_score()
+    bind grade = dz_grade(score, failed)
+    bind lamp = dz_lamp(failed)
+    st_set("dz_res_score", score)
+    st_set("dz_res_grade", grade)
+    st_set("dz_res_lamp", lamp)
+    st_set("dz_res_new", 0.0)
+    bind course = len(st_get("dz_course_ids", [])) > 0.0
+    if !course {
+        bind k = dz_rec_key(st_get("dz_song", ""), st_get("dz_diffname", ""))
+        st_set("dzl_" + k, max(st_get("dzl_" + k, 0.0), lamp))
+        st_set("dzx_" + k, max(st_get("dzx_" + k, 0.0), st_get("dz_ex", 0.0)))
+        if !failed && score > st_get("dzb_" + k, 0.0 - 1.0) {
+            st_set("dzb_" + k, score)
+            st_set("dzg_" + k, grade)
+            st_set("dz_res_new", 1.0)
+        } else if st_has("dzb_" + k) < 0.5 {
+            st_set("dzb_" + k, 0.0)
+            st_set("dzg_" + k, "E")
+        }
+    }
+    if !failed { dz_prof_add("clears", 1.0) }
+    dz_ach_check(failed, lamp, score)
+    if course && !failed {
+        dz_unlock(sel(st_get("dz_mode", "") == "challenge", "iron", "nonstop"))
+        if st_get("dz_course_name", "") == "LING MARATHON" { dz_unlock("marathon") }
+    }
+    dz_profile_save()
+    st_set("dz_screen", "results")
+    st_set("dz_st", 0.0)
+    return 0.0
+}
+fn dz_results_update(dt) {
+    if st_get("dz_st", 0.0) > 1.0 && (dz_menu_ok() || dz_menu_back() || (dz_auto() && st_get("dz_st", 0.0) > 4.0)) {
+        dz_sfx("select", 0.8, 1.0)
+        st_lclear("dz_newach")
+        dz_after_results()
+    }
+    return 0.0
+}
+# where a session goes after the results
+fn dz_after_results() {
+    bind m = st_get("dz_mode", "free")
+    bind failed = st_get("dz_fail", 0.0) > 0.5
+    if m == "free" { return dz_goto("select") }
+    if m == "nonstop" || m == "challenge" { return dz_gameover() }
+    if failed || st_get("dz_extra", 0.0) > 0.5 { return dz_gameover() }
+    if st_get("dz_stage", 1.0) >= 3.0 {
+        if st_get("dz_res_score", 0.0) >= 900000.0 {
+            st_set("dz_extra", 1.0)
+            dz_unlock("extra")
+            dz_profile_save()
+            return dz_stagein()
+        }
+        return dz_gameover()
+    }
+    st_set("dz_stage", st_get("dz_stage", 1.0) + 1.0)
+    return dz_stagein()
+}
+fn dz_gameover() {
+    st_set("dz_screen", "gameover")
+    st_set("dz_st", 0.0)
+    return 0.0
+}
+fn dz_gameover_update(dt) {
+    if st_get("dz_st", 0.0) > 5.0 || (st_get("dz_st", 0.0) > 1.0 && dz_menu_ok()) {
+        st_set("dz_extra", 0.0)
+        st_set("dz_mode", "free")
+        st_set("dz_course_ids", [])
+        dz_goto("title")
+    }
+    return 0.0
+}
+
+# ── 2-D drawing ──────────────────────────────────────────────────────────────
+fn dz_text(x, y, px, c, s) { px_text(st_get("dz_font", 0.0), x, y, px, c, s) }
+fn dz_text_w(px, s) { return font_width(st_get("dz_font", 0.0), px, s) }
+fn dz_text_split(cx, y, px, c, s, split) {
+    bind w = dz_text_w(px, s)
+    bind x = cx - w * 0.5
+    if split > 0.0 {
+        dz_text(x - split, y, px, c_rgb(255.0, 0.0, 90.0), s)
+        dz_text(x + split, y, px, c_rgb(0.0, 230.0, 255.0), s)
+    }
+    dz_text(x, y, px, c, s)
+    return 0.0
+}
+fn dz_arrow_pts(cx, cy, r, lane, grow) {
+    bind pts = [0.0, 0.0 - 1.0, 1.0, 0.05, 0.42, 0.05, 0.42, 0.95, 0.0 - 0.42, 0.95, 0.0 - 0.42, 0.05, 0.0 - 1.0, 0.05]
+    bind a = list_get([0.0 - 1.5708, 3.14159, 0.0, 1.5708], lane)
+    bind ca = cos(a)
+    bind sa = sin(a)
+    bind out = []
+    bind i = 0.0
+    while i < len(pts) {
+        bind px = list_get(pts, i) * (r + grow)
+        bind py = list_get(pts, i + 1.0) * (r + grow)
+        bind out = list_push(out, cx + px * ca - py * sa)
+        bind out = list_push(out, cy + px * sa + py * ca)
+        bind i = i + 2.0
+    }
+    return out
+}
+fn dz_poly(pts, c, additive) {
+    plat_blend(sel(additive, 1.0, 0.0))
+    plat_color(c)
+    plat_draw_poly(pts)
+    plat_blend(0.0)
+    return 0.0
+}
+fn dz_outline(pts, c, a) {
+    bind n = len(pts)
+    bind i = 0.0
+    while i < n {
+        bind j = (i + 2.0) % n
+        px_line(list_get(pts, i), list_get(pts, i + 1.0), list_get(pts, j), list_get(pts, j + 1.0), c, a)
+        bind i = i + 2.0
+    }
+    return 0.0
+}
+# a flashy note arrow: the body is the beat-position tint with a lighter core; the rainbow runs
+# through an additive glow halo and a double rim, a shine sweeps across it every beat
+fn dz_arrow(cx, cy, r, lane, q, hue, beatf, fade) {
+    if fade <= 0.01 { return 0.0 }
+    bind tint = dz_qcol(q)
+    bind rb = dz_hue(hue)
+    dz_poly(dz_arrow_pts(cx, cy, r, lane, 10.0 + 6.0 * beatf), dz_scale(rb, 0.4 * fade), true)
+    dz_poly(dz_arrow_pts(cx, cy, r, lane, 0.0), dz_scale(c_mix(tint, rb, 0.1), fade), false)
+    dz_poly(dz_arrow_pts(cx, cy - r * 0.16, r * 0.52, lane, 0.0), dz_scale(c_mix(tint, dz_white(), 0.5 + 0.3 * beatf), fade), false)
+    bind sh = 1.0 - beatf
+    if sh < 0.6 {
+        bind bx = cx - r + sh / 0.6 * r * 2.0
+        dz_poly([bx - r * 0.12, cy - r * 0.9, bx + r * 0.05, cy - r * 0.9, bx - r * 0.05, cy + r * 0.9, bx - r * 0.22, cy + r * 0.9], dz_scale(dz_white(), 0.55 * fade * (1.0 - sh / 0.6)), true)
+    }
+    dz_outline(dz_arrow_pts(cx, cy, r, lane, 1.5), c_mix(rb, dz_white(), 0.3 + 0.7 * beatf), fade)
+    dz_outline(dz_arrow_pts(cx, cy, r, lane, 4.0), dz_hue(hue + 0.33), 0.6 * fade)
+    return 0.0
+}
+# the radial spectrum: 48 bars (the 24 bands mirrored) around a centre, additive
+fn dz_spec_ring(cx, cy, r0, len0, a, t) {
+    bind k = 0.0
+    while k < 48.0 {
+        bind band = k % 24.0
+        bind v = st_get("dzsp_" + num_str(band), 0.0)
+        bind ang = k / 48.0 * 6.283 + t * 0.2
+        bind r1 = r0 + len0 * (0.08 + v)
+        bind c = dz_scale(dz_hue(k / 48.0 + t * 0.1), a * (0.35 + 0.65 * v))
+        bind w = 0.05
+        dz_poly([cx + cos(ang - w) * r0, cy + sin(ang - w) * r0, cx + cos(ang + w) * r0, cy + sin(ang + w) * r0, cx + cos(ang + w * 0.6) * r1, cy + sin(ang + w * 0.6) * r1, cx + cos(ang - w * 0.6) * r1, cy + sin(ang - w * 0.6) * r1], c, true)
+        bind k = k + 1.0
+    }
+    return 0.0
+}
+
+fn dance_hud(x, y, w, h) {
+    if !dance_on() { return 0.0 }
+    bind sc = st_get("dz_screen", "title")
+    if sc == "play" { dz_play_hud(x, y, w, h) }
+    else if sc == "select" { dz_select_hud(x, y, w, h) }
+    else if sc == "options" { dz_options_hud(x, y, w, h) }
+    else if sc == "results" { dz_results_hud(x, y, w, h) }
+    else if sc == "victory" { dz_victory_hud(x, y, w, h) }
+    else if sc == "stagein" { dz_stagein_hud(x, y, w, h) }
+    else if sc == "course" { dz_course_hud(x, y, w, h) }
+    else if sc == "gameover" { dz_gameover_hud(x, y, w, h) }
+    else if sc == "achievements" { dz_ach_hud(x, y, w, h) }
+    else if sc == "records" { dz_records_hud(x, y, w, h) }
+    else { dz_title_hud(x, y, w, h) }
+    dz_toast_hud(x, y, w, h)
+    return 0.0
+}
+fn dz_toast_hud(x, y, w, h) {
+    if st_llen("dz_toast") < 1.0 { return 0.0 }
+    bind s = h / 720.0
+    bind tt = st_get("dz_toast_t", 0.0)
+    bind slide = dz_ease(tt / 0.3) * clampf((3.0 - tt) / 0.3, 0.0, 1.0)
+    bind bw = 460.0 * s
+    bind bx = x + w * 0.5 - bw * 0.5
+    bind by = y - 80.0 * s + slide * 96.0 * s
+    px_rect(bx, by, bw, 66.0 * s, c_rgb(8.0, 4.0, 24.0), 0.92)
+    px_outline(bx, by, bw, 66.0 * s, dz_hue(tt), 1.0)
+    dz_text(bx + 18.0 * s, by + 8.0 * s, 13.0 * s, dz_hue(tt * 0.5), "ACHIEVEMENT UNLOCKED")
+    dz_text(bx + 18.0 * s, by + 28.0 * s, 24.0 * s, dz_white(), st_lget("dz_toast", 0.0))
+    return 0.0
+}
+
+fn dz_lane_x(x, w, s, lane) { return x + w * 0.5 + (lane - 1.5) * 96.0 * s }
+# where a note sits: boost speeds arrows up as they near the receptors, brake slows them
+fn dz_note_off(d, H) {
+    bind u = d / H
+    bind acc = dz_opt("boost")
+    if u > 0.0 && acc == 1.0 {
+        if u <= 1.0 { return H * u * (1.0 + 0.5 * (1.0 - u)) }
+        return H * (1.0 + 0.5 * (u - 1.0))
+    }
+    if u > 0.0 && acc == 2.0 {
+        if u <= 1.0 { return H * u * (0.5 + 0.5 * u) }
+        return H * (1.0 + 1.5 * (u - 1.0))
+    }
+    return d
+}
+# hidden fades arrows out as they near, sudden fades them in late, stealth hides them
+fn dz_note_alpha(d, H) {
+    bind u = d / H
+    bind ap = dz_opt("appear")
+    if ap == 1.0 { return clampf((u - 0.22) / 0.14, 0.0, 1.0) }
+    if ap == 2.0 { return clampf((0.58 - u) / 0.14, 0.0, 1.0) }
+    if ap == 3.0 { return 0.0 }
+    return 1.0
+}
+
+fn dz_play_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_clock", 0.0)
+    bind tj = t - dz_opt("offset")
+    bind pulse = dz_pulse()
+    bind hs = t * 0.35
+    bind rev = dz_opt("scroll") > 0.5
+    bind dir = sel(rev, 0.0 - 1.0, 1.0)
+    bind ry = sel(rev, y + h - 112.0 * s, y + 112.0 * s)
+    bind r = 36.0 * s
+    bind pxs = 260.0 * s * dz_opt("speed")
+    bind H = h * 0.86
+    bind lx0 = dz_lane_x(x, w, s, 0.0) - 60.0 * s
+    bind lx1 = dz_lane_x(x, w, s, 3.0) + 60.0 * s
+    dz_spec_ring(x + w * 0.5, y + h * 0.5, 250.0 * s, 150.0 * s, 0.8, t)
+    # danger: the edges throb red when the gauge is nearly gone
+    bind danger = false
+    if dz_gauge() == "normal" && st_get("dz_life", 0.5) < 0.2 { bind danger = true }
+    if dz_gauge() == "life4" && st_get("dz_lives", 4.0) <= 1.0 { bind danger = true }
+    if danger {
+        bind dk = 0.5 + 0.5 * sin(t * 9.0)
+        px_rect(x, y, 40.0 * s, h, c_rgb(255.0, 20.0, 40.0), 0.35 * dk)
+        px_rect(x + w - 40.0 * s, y, 40.0 * s, h, c_rgb(255.0, 20.0, 40.0), 0.35 * dk)
+        dz_text_split(x + 120.0 * s, y + h * 0.5, 22.0 * s, c_rgb(255.0, 60.0, 80.0), "DANGER", 2.0 * s)
+    }
+    px_rect(lx0, y, lx1 - lx0, h, c_rgb(4.0, 2.0, 14.0), 0.55)
+    px_rect(lx0 - 2.0, y, 2.0, h, dz_hue(hs), 0.9)
+    px_rect(lx1, y, 2.0, h, dz_hue(hs + 0.5), 0.9)
+    # beat and bar lines scroll with the notes
+    bind spb = 60.0 / st_get("dz_bpm", 120.0)
+    bind b0 = ceil((tj - st_get("dz_offset", 0.0)) / spb)
+    bind k = 0.0
+    while k < 14.0 {
+        bind bt = st_get("dz_offset", 0.0) + (b0 + k) * spb
+        bind yy = ry + dir * dz_note_off((bt - tj) * pxs, H)
+        if yy > y && yy < y + h {
+            bind bar = (b0 + k) % 4.0 == 0.0
+            px_rect(lx0, yy, lx1 - lx0, sel(bar, 2.0, 1.0), sel(bar, dz_hue(hs + 0.2), c_rgb(70.0, 60.0, 120.0)), sel(bar, 0.6, 0.35))
+        }
+        bind k = k + 1.0
+    }
+    # receptors (none with Dark), hit explosions
+    bind lane = 0.0
+    while lane < 4.0 {
+        bind cx = dz_lane_x(x, w, s, lane)
+        bind pr = clampf(1.0 - (t - st_get("dz_lane_t" + num_str(lane), 0.0 - 9.0)) * 8.0, 0.0, 1.0)
+        bind fl = st_get("dz_flash" + num_str(lane), 0.0)
+        bind rr = r * (1.0 + 0.08 * pulse - 0.1 * pr)
+        bind rc = c_mix(dz_hue(hs + lane * 0.25), dz_white(), 0.3 + 0.5 * pulse)
+        if dz_opt("dark") < 0.5 {
+            if pr > 0.0 || fl > 0.0 { dz_poly(dz_arrow_pts(cx, ry, rr, lane, 0.0), dz_scale(rc, 0.35 * max(pr, fl)), true) }
+            dz_outline(dz_arrow_pts(cx, ry, rr, lane, 0.0), rc, 0.9)
+            dz_outline(dz_arrow_pts(cx, ry, rr, lane, 2.0), rc, 0.5)
+        }
+        if fl > 0.0 {
+            bind er = r * (1.2 + (1.0 - fl) * 1.6)
+            px_ring(cx, ry, er, dz_scale(dz_white(), fl))
+            px_ring(cx, ry, er * 0.8, dz_scale(dz_hue(hs + lane * 0.25 + 0.3), fl))
+            bind ra = 0.0
+            while ra < 8.0 {
+                bind a = ra * 0.785 + t * 3.0
+                px_line(cx + cos(a) * er * 0.7, ry + sin(a) * er * 0.7, cx + cos(a) * er * 1.25, ry + sin(a) * er * 1.25, dz_hue(hs + ra * 0.125), fl)
+                bind ra = ra + 1.0
+            }
+        }
+        bind lane = lane + 1.0
+    }
+    # notes, far ones first
+    bind n = st_llen("dn_t")
+    bind i0 = st_get("dz_next", 0.0)
+    bind i = i0
+    bind go = true
+    bind cnt = 0.0
+    while go {
+        if i >= n || cnt > 240.0 {
+            bind go = false
+        } else {
+            if dz_note_off((st_lget("dn_t", i) - tj) * pxs, H) > h + r * 2.0 { bind go = false }
+            bind i = i + 1.0
+            bind cnt = cnt + 1.0
+        }
+    }
+    bind j = i - 1.0
+    while j >= i0 {
+        bind st = st_lget("dn_s", j)
+        bind nt = st_lget("dn_t", j)
+        bind ln = st_lget("dn_l", j)
+        bind hl = st_lget("dn_h", j)
+        bind cx = dz_lane_x(x, w, s, ln)
+        bind d = (nt - tj) * pxs
+        bind yy = ry + dir * dz_note_off(d, H)
+        bind hue = hs + ln * 0.25 + nt * 0.15
+        bind vis = dz_note_alpha(d, H)
+        if hl > 0.0 && st != 1.0 && st != 4.0 {
+            bind live = st == 3.0
+            bind y0 = yy
+            if live { bind y0 = ry }
+            bind y1 = ry + dir * dz_note_off((nt + hl - tj) * pxs, H)
+            bind ya0 = min(y0, y1)
+            bind ya1 = max(y0, y1)
+            if ya1 > ya0 {
+                bind bw = r * 0.62
+                bind ba = 0.5 * max(vis, 0.15)
+                if live { bind ba = 0.85 }
+                bind segs = clampf(floor((ya1 - ya0) / (14.0 * s)), 1.0, 40.0)
+                bind seg = 0.0
+                while seg < segs {
+                    bind ya = ya0 + (ya1 - ya0) * seg / segs
+                    bind yb = ya0 + (ya1 - ya0) * (seg + 1.0) / segs
+                    bind c = dz_hue(hue + seg * 0.04 + t * sel(live, 1.2, 0.2))
+                    if st == 5.0 { bind c = c_rgb(70.0, 70.0, 80.0) }
+                    px_rect(cx - bw * 0.5, ya, bw, yb - ya + 1.0, c, ba)
+                    bind seg = seg + 1.0
+                }
+                px_rect(cx - bw * 0.5 - 2.0, ya0, 2.0, ya1 - ya0, dz_white(), sel(live, 0.9, 0.4))
+                px_rect(cx + bw * 0.5, ya0, 2.0, ya1 - ya0, dz_white(), sel(live, 0.9, 0.4))
+                dz_poly([cx - bw * 0.7, y1, cx + bw * 0.7, y1, cx, y1 + dir * bw * 0.8], dz_hue(hue + 0.5), false)
+                if live {
+                    bind sp = 0.0
+                    while sp < 3.0 {
+                        bind a = rand() * 6.283
+                        px_line(cx, ry, cx + cos(a) * r * 1.4, ry + sin(a) * r * 1.4, dz_hue(rand()), 0.8)
+                        bind sp = sp + 1.0
+                    }
+                }
+            }
+        }
+        if st == 0.0 || (st == 2.0 && abs(yy - ry) < h) {
+            bind fade = vis
+            if st == 2.0 { bind fade = 0.35 * vis }
+            dz_arrow(cx, yy, r * (1.0 + 0.06 * pulse), ln, st_lget("dn_q", j), hue, pulse, fade)
+        }
+        bind j = j - 1.0
+    }
+    # countdown
+    if t < 0.0 {
+        bind num = ceil(0.0 - t / 0.8)
+        bind f = (0.0 - t / 0.8) - floor(0.0 - t / 0.8)
+        dz_text_split(x + w * 0.5, y + 300.0 * s, (70.0 + 50.0 * f) * s, dz_hue(t), sel(num > 2.0, "READY", num_str(num)), 4.0 * s)
+    } else if t < 1.0 {
+        dz_text_split(x + w * 0.5, y + 300.0 * s, (120.0 - t * 30.0) * s, dz_hue(t * 2.0), "GO!", 6.0 * s * (1.0 - t))
+    }
+    # judgement + FAST / SLOW
+    bind jt = t - st_get("dz_judge_t", 0.0 - 9.0)
+    if st_get("dz_judge", "") != "" && jt < 0.6 {
+        bind kj = st_get("dz_judge_k", 0.0)
+        bind pop = 1.0 + 0.35 * clampf(1.0 - jt / 0.12, 0.0, 1.0)
+        bind jc = list_get([dz_hue(t * 2.0), c_rgb(255.0, 220.0, 60.0), c_rgb(80.0, 255.0, 120.0), c_rgb(80.0, 170.0, 255.0), c_rgb(255.0, 50.0, 70.0)], kj)
+        bind jx = x + w * 0.5
+        if kj == 4.0 { bind jx = jx + sin(jt * 90.0) * 6.0 * s * (1.0 - jt / 0.6) }
+        dz_text_split(jx, y + 330.0 * s - 20.0 * s * (pop - 1.0), 46.0 * s * pop, jc, st_get("dz_judge", ""), (2.0 + 8.0 * clampf(1.0 - jt / 0.2, 0.0, 1.0)) * s)
+        bind fs = st_get("dz_judge_fs", "")
+        if fs != "" { dz_text_split(jx, y + 308.0 * s, 15.0 * s, sel(fs == "FAST", c_rgb(80.0, 160.0, 255.0), c_rgb(255.0, 90.0, 90.0)), fs, 1.0 * s) }
+    }
+    # the combo, coloured by the full combo it is still on
+    bind combo = st_get("dz_combo", 0.0)
+    if combo >= 4.0 {
+        bind ct = t - st_get("dz_combo_t", 0.0)
+        bind cp = 1.0 + 0.2 * clampf(1.0 - ct / 0.1, 0.0, 1.0)
+        bind wst = st_get("dz_worst", 0.0)
+        bind cc = dz_white()
+        if st_get("dz_jx", 0.0) + st_get("dz_hng", 0.0) == 0.0 {
+            if wst == 1.0 { bind cc = c_rgb(255.0, 215.0, 60.0) }
+            if wst == 2.0 { bind cc = c_rgb(80.0, 255.0, 120.0) }
+            if wst == 3.0 { bind cc = c_rgb(70.0, 160.0, 255.0) }
+        } else {
+            bind cc = c_mix(dz_hue(t * 0.5), dz_white(), 0.5)
+        }
+        dz_text_split(x + w * 0.5, y + 392.0 * s, 64.0 * s * cp, cc, num_str(combo), 3.0 * s)
+        dz_text_split(x + w * 0.5, y + 462.0 * s, 20.0 * s, c_rgb(220.0, 220.0, 255.0), "COMBO", 1.5 * s)
+    }
+    # the gauge: segments (normal) or battery cells (LIFE4 / Risky)
+    bind gx = x + 40.0 * s
+    bind gw = 360.0 * s
+    bind gy = y + 22.0 * s
+    px_rect(gx - 2.0, gy - 2.0, gw + 4.0, 22.0 * s + 4.0, c_rgb(0.0, 0.0, 0.0), 0.6)
+    if dz_gauge() == "normal" {
+        bind life = st_get("dz_life", 0.5)
+        bind k = 0.0
+        while k < 40.0 {
+            if k / 40.0 < life {
+                bind c = dz_hue(k / 40.0 * 0.8 + t * 0.6)
+                if life < 0.25 { bind c = sel(floor(t * 8.0) % 2.0 < 1.0, c_rgb(255.0, 40.0, 60.0), c_rgb(120.0, 0.0, 20.0)) }
+                if life >= 0.999 { bind c = c_mix(c, dz_white(), 0.4 + 0.4 * pulse) }
+                px_rect(gx + k * gw / 40.0, gy, gw / 40.0 - 2.0, 22.0 * s, c, 1.0)
+            }
+            bind k = k + 1.0
+        }
+    } else {
+        bind cells = sel(dz_gauge() == "life4", 4.0, 1.0)
+        bind k = 0.0
+        while k < cells {
+            bind cw = gw / cells
+            bind on = k < st_get("dz_lives", 1.0)
+            px_rect(gx + k * cw + 2.0, gy + 2.0, cw - 4.0, 22.0 * s - 4.0, sel(on, dz_hue(k * 0.2 + t * 0.4), c_rgb(40.0, 20.0, 30.0)), 1.0)
+            bind k = k + 1.0
+        }
+        if t - st_get("dz_hurt_t", 0.0 - 9.0) < 0.3 { px_rect(x, y, w, h, c_rgb(255.0, 0.0, 30.0), 0.25) }
+    }
+    px_outline(gx - 2.0, gy - 2.0, gw + 4.0, 22.0 * s + 4.0, dz_hue(t * 0.3), 0.9)
+    dz_text(gx, y + 52.0 * s, 15.0 * s, c_rgb(230.0, 230.0, 255.0), dz_stage_name() + "   " + st_get("dz_title", "") + "   " + str_upper(st_get("dz_diffname", "")))
+    dz_text(gx, y + 72.0 * s, 12.0 * s, c_rgb(170.0, 170.0, 210.0), dz_opt_summary())
+    bind scs = num_str(dz_score())
+    while len(scs) < 7.0 { bind scs = "0" + scs }
+    dz_text(x + w - 40.0 * s - dz_text_w(30.0 * s, scs), y + 18.0 * s, 30.0 * s, dz_white(), scs)
+    dz_text(x + w - 40.0 * s - dz_text_w(13.0 * s, "SCORE"), y + 54.0 * s, 13.0 * s, dz_hue(t * 0.4), "SCORE")
+    bind pr = clampf(t / max(1.0, st_get("dz_len", 1.0)), 0.0, 1.0)
+    px_rect(x, y + h - 4.0 * s, w * pr, 4.0 * s, dz_hue(t * 0.2), 0.9)
+    bind fa = st_get("dz_flashall", 0.0)
+    if fa > 0.0 { px_rect(x, y, w, h, dz_white(), fa * 0.35) }
+    if st_get("dz_fail", 0.0) > 0.5 { dz_text_split(x + w * 0.5, y + 260.0 * s, 90.0 * s, c_rgb(255.0, 40.0, 60.0), "FAILED", 8.0 * s) }
+    return 0.0
+}
+
+# the victory celebration: rotating rays, letters flying in one by one, fireworks and shards
+fn dz_victory_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind st = st_get("dz_st", 0.0)
+    bind v = st_get("dz_vic", "clear")
+    bind cx = x + w * 0.5
+    bind cy = y + h * 0.42
+    bind fail = v == "fail"
+    if !fail {
+        bind k = 0.0
+        while k < 18.0 {
+            bind a0 = k / 18.0 * 6.283 + st * 0.6
+            bind a1 = a0 + 0.12
+            bind rr = w * 1.2
+            dz_poly([cx, cy, cx + cos(a0) * rr, cy + sin(a0) * rr, cx + cos(a1) * rr, cy + sin(a1) * rr], dz_scale(dz_hue(k / 18.0 + st * 0.3), 0.16 * clampf(st * 2.0, 0.0, 1.0)), true)
+            bind k = k + 1.0
+        }
+        dz_spec_ring(cx, cy, 200.0 * s, 160.0 * s, 0.9, st)
+    } else {
+        px_rect(x, y, w, h, c_rgb(60.0, 0.0, 10.0), 0.35 * clampf(st * 2.0, 0.0, 1.0))
+    }
+    bind text = "STAGE CLEAR"
+    if v == "fc" { bind text = "FULL COMBO" }
+    if v == "gfc" { bind text = "GREAT FULL COMBO" }
+    if v == "pfc" { bind text = "PERFECT FULL COMBO" }
+    if v == "mfc" { bind text = "MARVELOUS!!" }
+    if v == "next" { bind text = "NEXT SONG" }
+    if fail { bind text = "FAILED" }
+    bind px = sel(len(text) > 12.0, 74.0, 104.0) * s
+    bind tw = dz_text_w(px, text)
+    bind x0 = cx - tw * 0.5
+    bind i = 0.0
+    bind pen = 0.0
+    while i < len(text) {
+        bind ch = substr(text, i, 1.0)
+        bind cw = dz_text_w(px, ch)
+        bind ti = st - i * 0.055
+        if ti > 0.0 {
+            bind e = dz_ease(ti / 0.4)
+            bind wob = 1.0 + 0.45 * exp(0.0 - 7.0 * ti) * cos(ti * 20.0)
+            bind yy = cy - 60.0 * s - (1.0 - e) * 260.0 * s
+            if fail { bind yy = cy - 60.0 * s + sin(ti * 40.0 + i) * 6.0 * s * clampf(1.0 - ti, 0.0, 1.0) }
+            bind col = c_mix(dz_hue(i * 0.07 + st * 0.6), dz_white(), 0.25)
+            if fail { bind col = c_rgb(255.0, 50.0, 70.0) }
+            if v == "mfc" { bind col = c_mix(dz_white(), dz_hue(st * 2.0 + i * 0.1), 0.25) }
+            dz_text_split(x0 + pen + cw * 0.5, yy, px * wob, col, ch, (3.0 + 8.0 * (1.0 - e)) * s)
+        }
+        bind pen = pen + cw
+        bind i = i + 1.0
+    }
+    if v == "next" {
+        bind ids = st_get("dz_course_ids", [])
+        bind ni = st_get("dz_course_i", 0.0) + 1.0
+        if ni < len(ids) { dz_text_split(cx, cy + 70.0 * s, 26.0 * s, dz_hue(st), dz_title_of(list_get(ids, ni)), 2.0 * s) }
+    } else if st > 1.2 {
+        bind a = clampf((st - 1.2) * 2.0, 0.0, 1.0)
+        bind g = dz_grade(dz_score(), fail)
+        dz_text_split(cx, cy + 70.0 * s, 54.0 * s, dz_scale(c_mix(dz_hue(st), dz_white(), 0.4), a), g, 3.0 * s)
+        dz_text_split(cx, cy + 140.0 * s, 20.0 * s, dz_scale(dz_white(), a), dz_lamp_name(dz_lamp(fail)), 1.5 * s)
+    }
+    bind fa = st_get("dz_flashall", 0.0)
+    if fa > 0.0 { px_rect(x, y, w, h, dz_white(), fa * 0.4) }
+    return 0.0
+}
+
+fn dz_title_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    bind kick = st_get("dz_kick", 0.0)
+    dz_spec_ring(x + w * 0.5, y + 200.0 * s, 300.0 * s, 160.0 * s, 0.7, t)
+    bind sz = 118.0 * s * (1.0 + 0.06 * kick)
+    dz_text_split(x + w * 0.5, y + 120.0 * s, sz, c_mix(dz_hue(t * 0.3), dz_white(), 0.35), "DANCE LING", (4.0 + 10.0 * kick) * s)
+    dz_text_split(x + w * 0.5, y + 256.0 * s, 20.0 * s, dz_hue(t * 0.3 + 0.5), "a neon rhythm trip   //   music by Ling Lin", 2.0 * s)
+    bind items = dz_title_items()
+    bind cur = st_get("dz_menu_i", 0.0)
+    bind i = 0.0
+    while i < len(items) {
+        bind yy = y + 326.0 * s + i * 42.0 * s
+        bind on = i == cur
+        if on {
+            px_rect(x + w * 0.5 - 170.0 * s, yy - 4.0 * s, 340.0 * s, 36.0 * s, dz_scale(dz_hue(t * 0.4), 0.3 + 0.2 * dz_pulse()), 0.9)
+            px_outline(x + w * 0.5 - 170.0 * s, yy - 4.0 * s, 340.0 * s, 36.0 * s, dz_hue(t * 0.6), 1.0)
+        }
+        dz_text_split(x + w * 0.5, yy, sel(on, 24.0, 20.0) * s, sel(on, dz_white(), c_rgb(170.0, 170.0, 220.0)), list_get(items, i), sel(on, 2.0, 0.0) * s)
+        bind i = i + 1.0
+    }
+    dz_text(x + 30.0 * s, y + h - 34.0 * s, 13.0 * s, c_rgb(170.0, 170.0, 220.0), "ACHIEVEMENTS " + num_str(dz_ach_count()) + " / " + num_str(len(dz_achievements())) + "    PLAYS " + num_str(st_get("dzp_plays", 0.0)) + "    STEPS " + num_str(st_get("dzp_steps", 0.0)) + "    " + num_str(floor(st_get("dzp_kcal", 0.0))) + " kcal")
+    return 0.0
+}
+
+fn dz_stagein_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind st = st_get("dz_st", 0.0)
+    bind name = dz_stage_name()
+    bind e = dz_ease(st / 0.4)
+    bind out = clampf((2.0 - st) / 0.3, 0.0, 1.0)
+    bind k = 0.0
+    while k < 6.0 {
+        bind by = y + h * 0.5 - 150.0 * s + k * 50.0 * s
+        bind bx = x - w + (w * 2.0) * dz_ease((st - k * 0.05) / 0.5)
+        px_rect(bx, by, w, 36.0 * s, dz_hue(k * 0.15 + st), 0.25 * out)
+        bind k = k + 1.0
+    }
+    bind col = c_mix(dz_hue(st * 0.5), dz_white(), 0.3)
+    if st_get("dz_extra", 0.0) > 0.5 { bind col = c_rgb(255.0, 60.0, 80.0) }
+    dz_text_split(x + w * 0.5, y + h * 0.5 - 60.0 * s, 110.0 * s * (0.6 + 0.4 * e), dz_scale(col, out), name, (4.0 + 12.0 * (1.0 - e)) * s)
+    if st_get("dz_extra", 0.0) > 0.5 { dz_text_split(x + w * 0.5, y + h * 0.5 + 70.0 * s, 20.0 * s, dz_scale(dz_white(), out), "CHALLENGE CHARTS   //   RISKY GAUGE   //   ONE MISS ENDS IT", 1.5 * s) }
+    return 0.0
+}
+
+fn dz_select_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    bind ids = dz_songs()
+    bind n = len(ids)
+    bind cur = st_get("dz_sel", 0.0)
+    bind pulse = dz_pulse()
+    bind dsel = st_get("dz_diff", 2.0)
+    dz_text_split(x + 250.0 * s, y + 30.0 * s, 32.0 * s, c_mix(dz_hue(t * 0.2), dz_white(), 0.4), "SELECT MUSIC", 3.0 * s)
+    bind sc = dz_hue(t * 0.3)
+    if st_get("dz_extra", 0.0) > 0.5 { bind sc = c_rgb(255.0, 80.0, 90.0) }
+    dz_text(x + 40.0 * s, y + 74.0 * s, 15.0 * s, sc, dz_stage_name())
+    bind k = 0.0 - 3.0
+    while k <= 3.0 {
+        if n > 0.0 {
+            bind idx = (cur + k + n * 10.0) % n
+            bind id = list_get(ids, idx)
+            bind yy = y + 360.0 * s + k * 74.0 * s
+            bind a = clampf(1.0 - abs(k) * 0.26, 0.0, 1.0)
+            bind bw = 470.0 * s
+            bind bx = x + 40.0 * s + abs(k) * 18.0 * s
+            if k == 0.0 {
+                px_rect(bx, yy - 30.0 * s, bw, 60.0 * s, dz_scale(dz_hue(t * 0.3), 0.25 + 0.2 * pulse), 0.9)
+                px_outline(bx - 2.0, yy - 32.0 * s, bw + 4.0, 64.0 * s, dz_hue(t * 0.5), 1.0)
+                px_outline(bx - 5.0, yy - 35.0 * s, bw + 10.0, 70.0 * s, dz_hue(t * 0.5 + 0.3), 0.5)
+            } else {
+                px_rect(bx, yy - 26.0 * s, bw, 52.0 * s, c_rgb(10.0, 6.0, 30.0), 0.6 * a)
+            }
+            bind dn = list_get(dz_diffs(), dsel)
+            bind lamp = st_get("dzl_" + dz_rec_key(id, dn), 0.0)
+            px_rect(bx, yy - 26.0 * s, 8.0 * s, 52.0 * s, dz_lamp_col(lamp), sel(lamp > 0.0, a, 0.3 * a))
+            dz_text(bx + 22.0 * s, yy - 16.0 * s, sel(k == 0.0, 24.0, 19.0) * s, dz_scale(dz_white(), a), dz_title_of(id))
+            dz_text(bx + bw - 130.0 * s, yy - 12.0 * s, 15.0 * s, dz_scale(dz_hue(idx * 0.14 + t * 0.1), a), num_str(floor(st_get("dzm_bpm_" + id, 0.0))) + " BPM")
+            bind gr = st_get("dzg_" + dz_rec_key(id, dn), "")
+            if gr != "" { dz_text(bx + bw - 46.0 * s, yy - 14.0 * s, 20.0 * s, dz_scale(dz_hue(t), a), gr) }
+        }
+        bind k = k + 1.0
+    }
+    if n > 0.0 {
+        bind id = list_get(ids, cur)
+        bind px0 = x + 600.0 * s
+        dz_text_split(px0 + 300.0 * s, y + 40.0 * s, 32.0 * s, dz_white(), dz_title_of(id), 3.0 * s)
+        bind ln = st_get("dzm_len_" + id, 0.0)
+        dz_text_split(px0 + 300.0 * s, y + 86.0 * s, 16.0 * s, dz_hue(t * 0.3), "Ling Lin   //   " + num_str(floor(st_get("dzm_bpm_" + id, 0.0))) + " BPM   //   " + num_str(floor(ln / 60.0)) + ":" + sel(floor(ln % 60.0) < 10.0, "0", "") + num_str(floor(ln % 60.0)), 1.5 * s)
+        bind d = 0.0
+        while d < 5.0 {
+            bind dn = list_get(dz_diffs(), d)
+            bind yy = y + 120.0 * s + d * 76.0 * s
+            bind on = d == dsel
+            bind dc = dz_diff_col(d)
+            bind locked = st_get("dz_extra", 0.0) > 0.5 && d != 4.0
+            px_rect(px0, yy, 600.0 * s, 66.0 * s, dz_scale(dc, sel(on, 0.35 + 0.15 * pulse, 0.08)), sel(locked, 0.3, 0.9))
+            if on { px_outline(px0 - 2.0, yy - 2.0, 600.0 * s + 4.0, 66.0 * s + 4.0, dz_hue(t * 0.6), 1.0) }
+            dz_text(px0 + 18.0 * s, yy + 8.0 * s, 24.0 * s, sel(on, dz_white(), dc), str_upper(dn))
+            bind ft = st_get("dzm_feet_" + id + "_" + dn, 0.0)
+            bind f = 0.0
+            while f < 12.0 {
+                bind fc = c_rgb(40.0, 40.0, 60.0)
+                if f < ft { bind fc = dc }
+                dz_poly(dz_arrow_pts(px0 + 230.0 * s + f * 28.0 * s, yy + 22.0 * s, 9.0 * s, 2.0, 0.0), fc, false)
+                bind f = f + 1.0
+            }
+            if ft > 12.0 { dz_text(px0 + 570.0 * s, yy + 12.0 * s, 14.0 * s, dc, "+" + num_str(ft - 12.0)) }
+            dz_text(px0 + 20.0 * s, yy + 40.0 * s, 13.0 * s, c_rgb(200.0, 200.0, 230.0), num_str(st_get("dzm_notes_" + id + "_" + dn, 0.0)) + " steps")
+            bind k2 = dz_rec_key(id, dn)
+            if st_has("dzb_" + k2) > 0.5 { dz_text(px0 + 230.0 * s, yy + 40.0 * s, 13.0 * s, dz_lamp_col(st_get("dzl_" + k2, 0.0)), "BEST " + num_str(st_get("dzb_" + k2, 0.0)) + "  " + st_get("dzg_" + k2, "") + "  " + dz_lamp_name(st_get("dzl_" + k2, 0.0))) }
+            bind d = d + 1.0
+        }
+        dz_text(px0, y + 514.0 * s, 15.0 * s, c_rgb(210.0, 210.0, 240.0), "OPTIONS: " + dz_opt_summary() + "   GAUGE " + str_upper(dz_gauge()))
+        dz_text(px0, y + 542.0 * s, 14.0 * s, c_rgb(190.0, 190.0, 230.0), "UP / DOWN song   LEFT / RIGHT difficulty   TAB options   Q / E speed   ENTER play")
+        bind lg = ["4th", "8th", "16th", "32nd"]
+        bind qv = [4.0, 8.0, 16.0, 32.0]
+        bind li = 0.0
+        while li < 4.0 {
+            dz_poly(dz_arrow_pts(px0 + 14.0 * s + li * 110.0 * s, y + 596.0 * s, 11.0 * s, 2.0, 0.0), dz_qcol(list_get(qv, li)), false)
+            dz_text(px0 + 32.0 * s + li * 110.0 * s, y + 587.0 * s, 15.0 * s, c_rgb(220.0, 220.0, 240.0), list_get(lg, li))
+            bind li = li + 1.0
+        }
+    }
+    return 0.0
+}
+
+fn dz_options_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    px_rect(x, y, w, h, c_rgb(2.0, 0.0, 10.0), 0.55)
+    dz_text_split(x + w * 0.5, y + 50.0 * s, 40.0 * s, c_mix(dz_hue(t * 0.3), dz_white(), 0.4), "OPTIONS", 3.0 * s)
+    bind rows = dz_opt_rows()
+    bind cur = st_get("dz_opt_i", 0.0)
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind yy = y + 130.0 * s + i * 54.0 * s
+        bind on = i == cur
+        bind bx = x + w * 0.5 - 380.0 * s
+        if on {
+            px_rect(bx, yy - 6.0 * s, 760.0 * s, 46.0 * s, dz_scale(dz_hue(t * 0.4), 0.3), 0.9)
+            px_outline(bx, yy - 6.0 * s, 760.0 * s, 46.0 * s, dz_hue(t * 0.6), 1.0)
+        }
+        dz_text(bx + 24.0 * s, yy + 2.0 * s, 22.0 * s, sel(on, dz_white(), c_rgb(170.0, 170.0, 220.0)), dz_opt_label(r))
+        bind vt = dz_opt_text(r)
+        if r == "gauge" && (st_get("dz_mode", "free") == "nonstop" || st_get("dz_mode", "free") == "challenge" || st_get("dz_extra", 0.0) > 0.5) { bind vt = vt + "  (now " + str_upper(dz_gauge()) + ")" }
+        bind shown = vt
+        if on { bind shown = "<  " + vt + "  >" }
+        dz_text_split(bx + 560.0 * s, yy + 2.0 * s, 22.0 * s, sel(on, dz_hue(t), c_rgb(220.0, 220.0, 255.0)), shown, sel(on, 2.0, 0.0) * s)
+        bind i = i + 1.0
+    }
+    dz_text_split(x + w * 0.5, y + h - 50.0 * s, 15.0 * s, c_rgb(190.0, 190.0, 230.0), "UP / DOWN choose   LEFT / RIGHT change   ENTER / TAB / ESC done", 1.0 * s)
+    return 0.0
+}
+
+fn dz_course_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    bind cs = dz_courses()
+    bind cur = st_get("dz_course_sel", 0.0)
+    bind mode = st_get("dz_mode", "nonstop")
+    dz_text_split(x + w * 0.5, y + 40.0 * s, 36.0 * s, c_mix(dz_hue(t * 0.3), dz_white(), 0.4), sel(mode == "challenge", "CHALLENGE COURSES   //   LIFE4", "NONSTOP COURSES"), 3.0 * s)
+    bind i = 0.0
+    while i < len(cs) {
+        bind c = list_get(cs, i)
+        bind ids = dz_course_songs(c)
+        bind yy = y + 110.0 * s + i * 112.0 * s
+        bind on = i == cur
+        bind bx = x + 120.0 * s
+        px_rect(bx, yy, w - 240.0 * s, 96.0 * s, dz_scale(dz_hue(i * 0.2 + t * 0.1), sel(on, 0.32, 0.08)), 0.9)
+        if on { px_outline(bx - 2.0, yy - 2.0, w - 240.0 * s + 4.0, 100.0 * s, dz_hue(t * 0.6), 1.0) }
+        dz_text(bx + 20.0 * s, yy + 10.0 * s, 26.0 * s, dz_white(), list_get(c, 0))
+        bind names = ""
+        bind j = 0.0
+        while j < len(ids) {
+            if j > 0.0 { bind names = names + "  >  " }
+            bind names = names + dz_title_of(list_get(ids, j))
+            bind j = j + 1.0
+        }
+        g_text_fit(bx + 20.0 * s, yy + 52.0 * s, w - 290.0 * s, 13.0 * s, c_rgb(210.0, 210.0, 240.0), names)
+        dz_text(bx + w - 420.0 * s, yy + 14.0 * s, 16.0 * s, dz_hue(t * 0.3), num_str(len(ids)) + " songs")
+        bind i = i + 1.0
+    }
+    bind dsel = st_get("dz_diff", 2.0)
+    dz_text_split(x + w * 0.5, y + h - 96.0 * s, 26.0 * s, dz_diff_col(dsel), "<  " + str_upper(list_get(dz_diffs(), dsel)) + "  >", 2.0 * s)
+    dz_text_split(x + w * 0.5, y + h - 46.0 * s, 15.0 * s, c_rgb(190.0, 190.0, 230.0), "UP / DOWN course   LEFT / RIGHT difficulty   ENTER start   ESC back", 1.0 * s)
+    return 0.0
+}
+
+fn dz_results_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    px_rect(x, y, w, h, c_rgb(2.0, 0.0, 10.0), 0.45)
+    bind course = len(st_get("dz_course_ids", [])) > 0.0
+    bind head = st_get("dz_title", "") + "   " + str_upper(st_get("dz_diffname", ""))
+    if course { bind head = st_get("dz_course_name", "") + "   " + str_upper(st_get("dz_diffname", "")) }
+    dz_text_split(x + w * 0.5, y + 30.0 * s, 24.0 * s, dz_white(), head, 2.0 * s)
+    bind g = st_get("dz_res_grade", "D")
+    bind gp = 1.0 + 0.5 * clampf(1.0 - t / 0.3, 0.0, 1.0)
+    dz_text_split(x + 330.0 * s, y + 110.0 * s, 150.0 * s * gp, c_mix(dz_hue(t * 0.4), dz_white(), 0.3), g, (6.0 + 8.0 * st_get("dz_kick", 0.0)) * s)
+    bind lamp = st_get("dz_res_lamp", 0.0)
+    dz_text_split(x + 330.0 * s, y + 300.0 * s, 26.0 * s, dz_lamp_col(lamp), dz_lamp_name(lamp), 2.0 * s)
+    if st_get("dz_res_new", 0.0) > 0.5 && floor(t * 3.0) % 2.0 < 1.0 { dz_text_split(x + 330.0 * s, y + 342.0 * s, 22.0 * s, c_rgb(255.0, 230.0, 80.0), "NEW RECORD", 2.0 * s) }
+    dz_text_split(x + 330.0 * s, y + 390.0 * s, 15.0 * s, c_rgb(200.0, 200.0, 240.0), "EX SCORE " + num_str(st_get("dz_ex", 0.0)) + "    FAST " + num_str(st_get("dz_fast", 0.0)) + " / SLOW " + num_str(st_get("dz_slow", 0.0)), 1.0 * s)
+    dz_text_split(x + 330.0 * s, y + 416.0 * s, 15.0 * s, c_rgb(200.0, 200.0, 240.0), num_str(floor(st_get("dz_sess_kcal", 0.0) * 10.0) / 10.0) + " kcal this session", 1.0 * s)
+    bind na = st_llen("dz_newach")
+    if na > 0.0 {
+        dz_text(x + 120.0 * s, y + 460.0 * s, 14.0 * s, dz_hue(t), "UNLOCKED")
+        bind i = 0.0
+        while i < min(na, 6.0) {
+            dz_text(x + 120.0 * s, y + 482.0 * s + i * 22.0 * s, 16.0 * s, dz_white(), st_lget("dz_newach", i))
+            bind i = i + 1.0
+        }
+    }
+    bind rows = ["MARVELOUS", "PERFECT", "GREAT", "GOOD", "MISS", "OK (freeze)", "MAX COMBO"]
+    bind vals = [st_get("dz_jm", 0.0), st_get("dz_jp", 0.0), st_get("dz_jg", 0.0), st_get("dz_jo", 0.0), st_get("dz_jx", 0.0) + st_get("dz_hng", 0.0), st_get("dz_hok", 0.0), st_get("dz_maxcombo", 0.0)]
+    bind i = 0.0
+    while i < len(rows) {
+        bind yy = y + 110.0 * s + i * 50.0 * s
+        bind shown = clampf(t * 3.0 - i * 0.4, 0.0, 1.0)
+        dz_text(x + 680.0 * s, yy, 24.0 * s, dz_scale(dz_hue(i * 0.13 + t * 0.2), shown), list_get(rows, i))
+        bind v = num_str(floor(list_get(vals, i) * shown))
+        dz_text(x + 1180.0 * s - dz_text_w(28.0 * s, v), yy - 2.0 * s, 28.0 * s, dz_scale(dz_white(), shown), v)
+        bind i = i + 1.0
+    }
+    bind sc = num_str(floor(st_get("dz_res_score", 0.0) * clampf(t / 1.2, 0.0, 1.0)))
+    dz_text_split(x + 930.0 * s, y + 500.0 * s, 54.0 * s, dz_white(), sc, 3.0 * s)
+    if t > 1.0 && floor(t * 2.0) % 2.0 < 1.0 { dz_text_split(x + w * 0.5, y + 650.0 * s, 20.0 * s, dz_hue(t), "PRESS ENTER", 2.0 * s) }
+    return 0.0
+}
+
+fn dz_gameover_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    bind e = dz_ease(t / 0.6)
+    dz_text_split(x + w * 0.5, y + 230.0 * s, 70.0 * s * (0.7 + 0.3 * e), c_mix(dz_hue(t * 0.3), dz_white(), 0.4), "THANK YOU", 4.0 * s)
+    dz_text_split(x + w * 0.5, y + 320.0 * s, 30.0 * s, dz_hue(t * 0.3 + 0.5), "FOR PLAYING", 2.0 * s)
+    dz_text_split(x + w * 0.5, y + 420.0 * s, 16.0 * s, c_rgb(210.0, 210.0, 240.0), num_str(st_get("dz_sess_songs", 0.0)) + " songs   //   " + num_str(floor(st_get("dz_sess_kcal", 0.0) * 10.0) / 10.0) + " kcal   //   achievements " + num_str(dz_ach_count()) + " / " + num_str(len(dz_achievements())), 1.0 * s)
+    return 0.0
+}
+
+fn dz_ach_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    px_rect(x, y, w, h, c_rgb(2.0, 0.0, 10.0), 0.55)
+    bind al = dz_achievements()
+    dz_text_split(x + w * 0.5, y + 34.0 * s, 34.0 * s, c_mix(dz_hue(t * 0.3), dz_white(), 0.4), "ACHIEVEMENTS   " + num_str(dz_ach_count()) + " / " + num_str(len(al)), 3.0 * s)
+    bind rows = ceil(len(al) / 2.0)
+    bind top = clampf(st_get("dz_scroll", 0.0), 0.0, max(0.0, rows - 10.0))
+    st_set("dz_scroll", top)
+    bind i = 0.0
+    while i < len(al) {
+        bind r = floor(i / 2.0) - top
+        if r >= 0.0 && r < 10.0 {
+            bind a = list_get(al, i)
+            bind got = st_get("dza_" + list_get(a, 0), 0.0) > 0.5
+            bind bx = x + 60.0 * s + (i % 2.0) * 590.0 * s
+            bind by = y + 90.0 * s + r * 58.0 * s
+            px_rect(bx, by, 570.0 * s, 50.0 * s, sel(got, dz_scale(dz_hue(i * 0.04 + t * 0.05), 0.3), c_rgb(14.0, 10.0, 30.0)), 0.9)
+            if got { px_outline(bx, by, 570.0 * s, 50.0 * s, dz_hue(i * 0.04 + t * 0.2), 0.9) }
+            bind nm = list_get(a, 1)
+            if !got { bind nm = nm + "  (locked)" }
+            dz_text(bx + 16.0 * s, by + 5.0 * s, 20.0 * s, sel(got, dz_white(), c_rgb(110.0, 110.0, 150.0)), nm)
+            dz_text(bx + 16.0 * s, by + 29.0 * s, 13.0 * s, sel(got, c_rgb(220.0, 220.0, 250.0), c_rgb(90.0, 90.0, 130.0)), list_get(a, 2))
+        }
+        bind i = i + 1.0
+    }
+    dz_text_split(x + w * 0.5, y + h - 30.0 * s, 14.0 * s, c_rgb(190.0, 190.0, 230.0), "UP / DOWN scroll   ESC back", 1.0 * s)
+    return 0.0
+}
+
+fn dz_records_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_st", 0.0)
+    px_rect(x, y, w, h, c_rgb(2.0, 0.0, 10.0), 0.55)
+    dz_text_split(x + w * 0.5, y + 34.0 * s, 34.0 * s, c_mix(dz_hue(t * 0.3), dz_white(), 0.4), "RECORDS", 3.0 * s)
+    bind ds = dz_diffs()
+    bind d = 0.0
+    while d < 5.0 {
+        dz_text_split(x + 560.0 * s + d * 140.0 * s, y + 90.0 * s, 15.0 * s, dz_diff_col(d), str_upper(list_get(ds, d)), 1.0 * s)
+        bind d = d + 1.0
+    }
+    bind ids = dz_songs()
+    bind i = 0.0
+    while i < len(ids) {
+        bind id = list_get(ids, i)
+        bind yy = y + 130.0 * s + i * 62.0 * s
+        px_rect(x + 40.0 * s, yy - 6.0 * s, w - 80.0 * s, 54.0 * s, c_rgb(12.0, 8.0, 32.0), 0.8)
+        dz_text(x + 60.0 * s, yy + 6.0 * s, 20.0 * s, dz_white(), dz_title_of(id))
+        bind d = 0.0
+        while d < 5.0 {
+            bind k = dz_rec_key(id, list_get(ds, d))
+            bind cx = x + 560.0 * s + d * 140.0 * s
+            if st_has("dzb_" + k) > 0.5 {
+                bind lamp = st_get("dzl_" + k, 0.0)
+                px_rect(cx - 56.0 * s, yy + 38.0 * s, 112.0 * s, 5.0 * s, dz_lamp_col(lamp), 1.0)
+                dz_text_split(cx, yy, 22.0 * s, dz_lamp_col(max(2.0, lamp)), st_get("dzg_" + k, "-"), 1.0 * s)
+                dz_text_split(cx, yy + 24.0 * s, 11.0 * s, c_rgb(200.0, 200.0, 230.0), num_str(st_get("dzb_" + k, 0.0)), 0.0)
+            } else {
+                dz_text_split(cx, yy + 6.0 * s, 18.0 * s, c_rgb(70.0, 70.0, 100.0), "-", 0.0)
+            }
+            bind d = d + 1.0
+        }
+        bind i = i + 1.0
+    }
+    dz_text_split(x + w * 0.5, y + h - 30.0 * s, 13.0 * s, c_rgb(190.0, 190.0, 230.0), "plays " + num_str(st_get("dzp_plays", 0.0)) + "   clears " + num_str(st_get("dzp_clears", 0.0)) + "   steps " + num_str(st_get("dzp_steps", 0.0)) + "   freeze arrows " + num_str(st_get("dzp_freeze", 0.0)) + "   best combo " + num_str(st_get("dzp_maxcombo", 0.0)) + "   " + num_str(floor(st_get("dzp_kcal", 0.0))) + " kcal   //   ESC back", 1.0 * s)
+    return 0.0
+}

@@ -1,0 +1,541 @@
+# rt_arena_ui.ling - menus of the "arena" mode, all driven by any gamepad or the keyboard:
+# title, character select (2 players or player vs CPU), stage and rules, options; and the overlays during play:
+# pause, move list, VS splash, results, continue (Arcade), the Job Master (stats and job changes), the trial board.
+
+fn arn_s(h) { return h / 720.0 }
+fn arn_c(n) {
+    if n == "ink" { return c_rgb(24.0, 20.0, 40.0) }
+    if n == "paper" { return c_rgb(250.0, 246.0, 236.0) }
+    if n == "gold" { return c_rgb(255.0, 210.0, 90.0) }
+    if n == "dim" { return c_rgb(150.0, 150.0, 175.0) }
+    if n == "hp" { return c_rgb(90.0, 230.0, 120.0) }
+    if n == "red" { return c_rgb(240.0, 70.0, 80.0) }
+    if n == "meter" { return c_rgb(90.0, 200.0, 255.0) }
+    if n == "p1" { return c_rgb(255.0, 90.0, 110.0) }
+    if n == "p2" { return c_rgb(90.0, 160.0, 255.0) }
+    return c_rgb(255.0, 255.0, 255.0)
+}
+# the rainbow of the studio (t: 0..1)
+fn arn_rainbow(t) {
+    bind k = (t - floor(t)) * 6.0
+    bind i = floor(k)
+    bind f = k - i
+    if i < 1.0 { return c_rgb(255.0, 80.0 + f * 150.0, 80.0) }
+    if i < 2.0 { return c_rgb(255.0 - f * 160.0, 230.0, 80.0) }
+    if i < 3.0 { return c_rgb(95.0, 230.0, 80.0 + f * 170.0) }
+    if i < 4.0 { return c_rgb(95.0, 230.0 - f * 130.0, 250.0) }
+    if i < 5.0 { return c_rgb(95.0 + f * 120.0, 100.0, 250.0) }
+    return c_rgb(215.0 + f * 40.0, 100.0 - f * 20.0, 250.0 - f * 170.0)
+}
+fn arn_panel(x, y, w, h, s) {
+    g_rrect_a(x, y, w, h, 12.0 * s, arn_c("ink"), 0.82)
+    g_rframe(x, y, w, h, 12.0 * s, c_rgb(120.0, 110.0, 170.0))
+}
+fn arn_row(x, y, w, s, label, on) {
+    if on {
+        g_rrect_a(x, y, w, 40.0 * s, 8.0 * s, arn_rainbow(st_get("game_t", 0.0) * 0.2), 0.35)
+        g_rframe(x, y, w, 40.0 * s, 8.0 * s, arn_c("gold"))
+    }
+    g_text(x + 16.0 * s, y + 9.0 * s, 21.0 * s, sel(on, arn_c("paper"), arn_c("dim")), label)
+}
+fn arn_list_nav(key, n) {
+    bind i = st_get(key, 0.0)
+    bind e = arn_any_nav()
+    if e == "up" { bind i = i - 1.0  arn_sfx_p("ui_move", 0.5, 1.0) }
+    if e == "down" { bind i = i + 1.0  arn_sfx_p("ui_move", 0.5, 1.0) }
+    if n > 0.0 { bind i = (i + n) % n }
+    st_set(key, i)
+    return i
+}
+fn arn_ok() { return arn_any("ok") != "" }
+fn arn_back() { return arn_any("back") != "" }
+# a prism image on the 2-D screen, turning through its five views (ping-pong, so no mirroring is needed)
+fn arn_prism_img(id, d) {
+    bind p = "assets/images/prism/" + id + "/d" + num_str(d) + ".png"
+    bind h = rpg_image(p)
+    if h < 0.0 { bind h = rpg_image("assets/images/fighters/" + id + ".png") }
+    return h
+}
+# the armed painting of a fighter (the SDXL original), for menus, VS and results
+fn arn_hero_img(id) {
+    bind h = rpg_image("assets/images/fighters/" + id + ".png")
+    if h < 0.0 { bind h = arn_prism_img(id, 2.0) }
+    return h
+}
+fn arn_hero2d(id, cx, by, hh, alpha, flip) {
+    bind img = arn_hero_img(id)
+    if img < 0.0 { return 0.0 }
+    plat_image_draw_clip(img, cx - hh * 0.5, by - hh, hh, hh, cx - hh * 0.5, by - hh, hh, hh, alpha)
+    return 1.0
+}
+fn arn_prism2d(id, ang, cx, by, hh, alpha) {
+    bind a = clampf(ang, 0.0, 4.0)
+    bind i0 = floor(a)
+    bind w = a - i0
+    bind i1 = min(4.0, i0 + 1.0)
+    bind img0 = arn_prism_img(id, i0)
+    if img0 >= 0.0 { plat_image_draw_clip(img0, cx - hh * 0.5, by - hh, hh, hh, cx - hh * 0.5, by - hh, hh, hh, alpha) }
+    bind img1 = arn_prism_img(id, i1)
+    if img1 >= 0.0 && w > 0.02 { plat_image_draw_clip(img1, cx - hh * 0.5, by - hh, hh, hh, cx - hh * 0.5, by - hh, hh, hh, alpha * w) }
+}
+
+# ── title scene: press start, the menu, select, stage, options ─────────────────
+fn arn_ui_enter() {
+    if st_get("arn_ui", "") == "" || st_get("arn_ui", "") == "game" { st_set("arn_ui", "press") }
+    st_set("arn_ui_t", 0.0)
+    arn_music("title")
+    if st_get("arn_ui", "") == "press" && st_get("arn_said_title", 0.0) < 0.5 {
+        st_set("arn_said_title", 1.0)
+        st_set("arn_title_vo_t", 0.6)
+    }
+}
+fn arn_title_items() { return ["Arcade", "Versus", "Job Path", "Training", "Options", "Quit"] }
+fn arn_ui_update(dt) {
+    st_set("arn_ui_t", st_get("arn_ui_t", 0.0) + dt)
+    if st_get("arn_title_vo_t", 0.0) > 0.0 {
+        st_set("arn_title_vo_t", st_get("arn_title_vo_t", 0.0) - dt)
+        if st_get("arn_title_vo_t", 0.0) <= 0.0 { arn_announce("title") }
+    }
+    bind u = st_get("arn_ui", "press")
+    if u == "press" {
+        bind d = arn_any("ok")
+        if d == "" { bind d = arn_any("start") }
+        if d != "" && st_get("arn_ui_t", 0.0) > 0.4 {
+            st_set("arn_p0_dev", d)
+            st_set("arn_ui", "title")
+            arn_sfx_p("ui_ok", 0.9, 1.0)
+        }
+        return 0.0
+    }
+    if u == "title" {
+        bind i = arn_list_nav("arn_ti", 6.0)
+        if arn_ok() {
+            arn_sfx_p("ui_ok", 0.9, 1.0)
+            bind it = list_get(arn_title_items(), i)
+            if it == "Arcade" { arn_select_open("arcade")  arn_announce("arcade") }
+            if it == "Versus" { arn_select_open("versus")  arn_announce("versus") }
+            if it == "Training" { arn_select_open("training")  arn_announce("training") }
+            if it == "Job Path" {
+                arn_announce("jobpath")
+                st_set("arn_p0_dev", sel(arn_any("ok") != "", arn_any("ok"), st_get("arn_p0_dev", "kb")))
+                arn_goto("scenes/field.lscene")
+            }
+            if it == "Options" { st_set("arn_ui", "options")  st_set("arn_oi", 0.0) }
+            if it == "Quit" { st_set("game_quit", 1.0) }
+        }
+        return 0.0
+    }
+    if u == "select" { arn_select_update(dt)  return 0.0 }
+    if u == "stage" { arn_stage_update()  return 0.0 }
+    if u == "options" { arn_options_update()  return 0.0 }
+    if u == "credits" {
+        if st_get("arn_ui_t", 0.0) > 2.0 && (arn_ok() || arn_back()) || st_get("arn_ui_t", 0.0) > 40.0 { st_set("arn_ui", "title") }
+        return 0.0
+    }
+    return 0.0
+}
+
+# ── character select ──────────────────────────────────────────────────────────
+fn arn_roster() {
+    return ["vagrant", "knight", "blade", "mindwarden", "elementalist", "ringmaster", "fistmonk", "jester", "ranger", "rainbo", "templar", "slayer", "mentalist", "arcanist", "seraph", "forcemaster", "harlequin", "crackshooter", "bowjester"]
+}
+fn arn_select_open(mode) {
+    st_set("arn_mode", mode)
+    st_set("arn_ui", "select")
+    st_set("arn_sel0", 0.0)
+    st_set("arn_sel1", 1.0)
+    st_set("arn_sel_done0", 0.0)
+    st_set("arn_sel_done1", 0.0)
+    st_set("arn_p1_dev", "cpu")
+    st_set("arn_p0_jp", 0.0)
+    st_set("arn_p1_jp", 0.0)
+    st_set("arn_p0_lv", 0.0)
+    st_set("arn_p1_lv", 0.0)
+    st_set("arn_ui_t", 0.0)
+    arn_announce("select")
+}
+fn arn_sel_move(key, e) {
+    bind i = st_get(key, 0.0)
+    bind n = len(arn_roster())
+    if e == "left" { bind i = i - 1.0 }
+    if e == "right" { bind i = i + 1.0 }
+    if e == "up" { bind i = i - 10.0 }
+    if e == "down" { bind i = i + 10.0 }
+    if e != "" {
+        bind i = (i + n * 2.0) % n
+        st_set(key, i)
+        arn_sfx_p("ui_move", 0.5, 1.0)
+    }
+}
+fn arn_select_update(dt) {
+    bind d0 = st_get("arn_p0_dev", "kb")
+    bind vs = st_get("arn_mode", "") == "versus"
+    # a second device joins (versus): any device that is not player 1's
+    if vs && st_get("arn_p1_dev", "cpu") == "cpu" {
+        bind ds = arn_devs()
+        bind i = 0.0
+        while i < len(ds) {
+            bind d = list_get(ds, i)
+            if d != d0 && (arn_pressed(d, "ok") || arn_pressed(d, "start")) {
+                st_set("arn_p1_dev", d)
+                arn_sfx_p("ui_ok", 0.9, 1.2)
+                arn_announce("challenger")
+            }
+            bind i = i + 1.0
+        }
+    }
+    bind done0 = st_get("arn_sel_done0", 0.0) > 0.5
+    # player 1's cursor; after it locks in, player 1 also picks the CPU's fighter
+    bind c0 = sel(done0 && st_get("arn_p1_dev", "cpu") == "cpu" && st_get("arn_mode", "") != "arcade", "arn_sel1", "arn_sel0")
+    arn_sel_move(c0, arn_nav(d0))
+    if arn_pressed(d0, "back") || (d0 != "kb" && key_pressed("backspace")) {
+        if done0 && c0 == "arn_sel1" { st_set("arn_sel_done0", 0.0) } else { st_set("arn_ui", "title") }
+        arn_sfx_p("ui_back", 0.7, 1.0)
+        return 0.0
+    }
+    if arn_pressed(d0, "ok") || st_get("arn_auto_fire", 0.0) > 0.5 {
+        bind id = list_get(arn_roster(), st_get(c0, 0.0))
+        if !arn_unlocked(id) { arn_sfx_p("deny", 0.6, 1.0) }
+        else if c0 == "arn_sel0" {
+            st_set("arn_sel_done0", 1.0)
+            st_set("arn_p0_id", id)
+            arn_announce("name_" + id)
+            arn_sfx_p("ui_ok", 0.9, 1.0)
+            if st_get("arn_mode", "") == "arcade" { arn_arcade_start(id)  return 0.0 }
+        } else {
+            st_set("arn_sel_done1", 1.0)
+            st_set("arn_p1_id", id)
+            st_set("arn_p1_cpu", arn_prof("cpu", 4.0))
+            arn_announce("name_" + id)
+            arn_sfx_p("ui_ok", 0.9, 1.0)
+        }
+    }
+    # player 2's own cursor
+    bind d1 = st_get("arn_p1_dev", "cpu")
+    if d1 != "cpu" && st_get("arn_sel_done1", 0.0) < 0.5 {
+        arn_sel_move("arn_sel1", arn_nav(d1))
+        if arn_pressed(d1, "ok") {
+            bind id = list_get(arn_roster(), st_get("arn_sel1", 0.0))
+            if arn_unlocked(id) {
+                st_set("arn_sel_done1", 1.0)
+                st_set("arn_p1_id", id)
+                st_set("arn_p1_cpu", 0.0)
+                arn_announce("name_" + id)
+                arn_sfx_p("ui_ok", 0.9, 1.2)
+            }
+        }
+    }
+    if st_get("arn_sel_done0", 0.0) > 0.5 && st_get("arn_sel_done1", 0.0) > 0.5 {
+        if st_get("arn_p1_dev", "cpu") == "cpu" { st_set("arn_p1_cpu", sel(st_get("arn_mode", "") == "training", 0.0, arn_prof("cpu", 4.0))) }
+        st_set("arn_ui", "stage")
+        st_set("arn_sti", 0.0)
+        st_set("arn_strow", 0.0)
+    }
+    return 0.0
+}
+
+# ── stage and rules ───────────────────────────────────────────────────────────
+fn arn_stage_update() {
+    bind row = arn_list_nav("arn_strow", 5.0)
+    bind e = arn_nav(st_get("arn_p0_dev", "kb"))
+    if e == "" { bind e = arn_any_nav() }
+    bind dl = sel(e == "left", 0.0 - 1.0, sel(e == "right", 1.0, 0.0))
+    if dl != 0.0 {
+        arn_sfx_p("ui_move", 0.5, 1.1)
+        if row == 0.0 { st_set("arn_sti", (st_get("arn_sti", 0.0) + dl + 6.0) % 6.0) }
+        if row == 1.0 { arn_prof_sets("rules", sel(arn_prof("rules", "bout") == "bout", "smash", "bout")) }
+        if row == 2.0 {
+            if arn_prof("rules", "bout") == "smash" { arn_prof_set("stocks", clampf(arn_prof("stocks", 3.0) + dl, 1.0, 5.0)) }
+            else { arn_prof_set("rounds", clampf(arn_prof("rounds", 2.0) + dl, 1.0, 3.0)) }
+        }
+        if row == 3.0 { arn_prof_set("cpu", clampf(arn_prof("cpu", 4.0) + dl, 1.0, 8.0)) }
+    }
+    if arn_back() { st_set("arn_ui", "select")  st_set("arn_sel_done1", 0.0)  st_set("arn_sel_done0", 0.0)  return 0.0 }
+    if arn_ok() && (row == 4.0 || row == 0.0) {
+        arn_profile_save()
+        if st_get("arn_p1_dev", "cpu") == "cpu" && st_get("arn_mode", "") != "training" { st_set("arn_p1_cpu", arn_prof("cpu", 4.0)) }
+        arn_sfx_p("ui_ok", 1.0, 1.0)
+        arn_goto("scenes/" + list_get(arn_stages(), st_get("arn_sti", 0.0)) + ".lscene")
+    }
+    return 0.0
+}
+
+# ── options ──────────────────────────────────────────────────────────────────
+fn arn_options_update() {
+    bind i = arn_list_nav("arn_oi", 8.0)
+    bind e = arn_any_nav()
+    bind dl = sel(e == "left", 0.0 - 1.0, sel(e == "right", 1.0, 0.0))
+    if dl != 0.0 {
+        if i == 0.0 { arn_prof_set("music", clampf(arn_prof("music", 0.7) + dl * 0.1, 0.0, 1.0))  st_set("rpg_music_vol", arn_prof("music", 0.7)) }
+        if i == 1.0 { arn_prof_set("sfx", clampf(arn_prof("sfx", 0.9) + dl * 0.1, 0.0, 1.0))  arn_sfx("hit_slash") }
+        if i == 2.0 { arn_prof_set("voice", clampf(arn_prof("voice", 1.0) + dl * 0.1, 0.0, 1.0))  arn_announce("fight") }
+        if i == 3.0 { arn_prof_set("rumble", 1.0 - arn_prof("rumble", 1.0)) }
+        if i == 4.0 { arn_prof_set("timer", clampf(arn_prof("timer", 99.0) + dl * 30.0, 39.0, 99.0)) }
+        if i == 5.0 { arn_prof_set("unlock_all", 1.0 - arn_prof("unlock_all", 0.0)) }
+    }
+    if arn_ok() && i == 6.0 {
+        arn_jp_reset()
+        arn_profile_save()
+        arn_toast("The Job Path warrior is a Vagrant again.")
+    }
+    if arn_ok() && i == 7.0 || arn_back() {
+        arn_profile_save()
+        st_set("arn_ui", "title")
+    }
+}
+
+# ── arcade: six warriors, then Rainbo on the Prism Throne ─────────────────────
+fn arn_arcade_start(id) {
+    bind pool = []
+    bind r = arn_roster()
+    bind i = 0.0
+    while i < len(r) {
+        bind o = list_get(r, i)
+        if o != id && o != "rainbo" && o != "bowjester" && arn_tn("fighters", o, "tier") <= 3.0 { bind pool = list_push(pool, o) }
+        bind i = i + 1.0
+    }
+    bind ladder = []
+    while len(ladder) < 6.0 && len(pool) > 0.5 {
+        bind k = floor(rand() * len(pool) * 0.999)
+        bind ladder = list_push(ladder, list_get(pool, k))
+        bind pool = l_remove_at(pool, k)
+    }
+    bind ladder = list_push(ladder, "rainbo")
+    st_set("arn_ladder", ladder)
+    st_set("arn_ladder_i", 0.0)
+    st_set("arn_continues", 0.0)
+    st_set("arn_p0_id", id)
+    st_set("arn_p0_cpu", 0.0)
+    arn_arcade_go()
+}
+fn arn_arcade_go() {
+    bind i = st_get("arn_ladder_i", 0.0)
+    bind opp = list_get(st_get("arn_ladder", []), i)
+    st_set("arn_mode", "arcade")
+    st_set("arn_p1_id", opp)
+    st_set("arn_p1_dev", "cpu")
+    st_set("arn_p1_cpu", clampf(2.0 + i, 2.0, 8.0))
+    st_set("arn_p1_lv", i * 4.0)
+    bind stg = list_get(["coliseum", "forest", "harbor", "cave", "roofs", "coliseum"], i % 6.0)
+    if opp == "rainbo" { bind stg = "throne" }
+    arn_goto("scenes/" + stg + ".lscene")
+}
+
+# ── overlays during play ──────────────────────────────────────────────────────
+fn arn_ov(o) {
+    st_set("arn_ov", o)
+    st_set("arn_ov_t", 0.0)
+    st_set("arn_ovi", 0.0)
+}
+fn arn_pause_items() {
+    if st_get("arn_mode", "") == "training" { return ["Resume", "Move List", "Dummy: " + st_get("arn_dummy", "stand"), "Character Select", "Quit to Title"] }
+    if arn_scr() == "field" { return ["Resume", "Move List", "Job Master", "Save", "Quit to Title"] }
+    return ["Resume", "Move List", "Restart", "Character Select", "Quit to Title"]
+}
+fn arn_pause_open() {
+    arn_ov("pause")
+    arn_sfx_p("ui_ok", 0.7, 0.8)
+}
+fn arn_vs_splash() {
+    arn_ov("vs")
+    arn_announce("challenger")
+}
+fn arn_match_over(w) {
+    bind mode = st_get("arn_mode", "")
+    st_set("arn_match_w", w)
+    if fg(w, "cpu") < 0.5 { arn_vo(fgs(w, "voice"), "win", 3.0) } else { arn_vo(fgs(w, "voice"), "win", 3.0) }
+    if mode == "arcade" {
+        if w < 0.5 {
+            bind i = st_get("arn_ladder_i", 0.0) + 1.0
+            st_set("arn_ladder_i", i)
+            if i >= len(st_get("arn_ladder", [])) {
+                # cleared: unlocks, then the ending
+                bind news = arn_arcade_cleared(fgs(0.0, "id"))
+                st_set("arn_news", news)
+                arn_ov("cleared")
+                arn_announce("congrats")
+                return 0.0
+            }
+            arn_ov("win")
+            arn_announce("you_win")
+            return 0.0
+        }
+        arn_ov("continue")
+        arn_announce("continue")
+        return 0.0
+    }
+    if mode == "jobtrial" {
+        bind lv = st_get("arn_trial_lv", 1.0)
+        bind xp = sel(w < 0.5, 60.0 + lv * 14.0, 15.0 + lv * 3.0)
+        if w < 0.5 && fgs(1.0, "id") == "rainbo" { arn_prof_set("jp.rainbo", 1.0) }
+        if w < 0.5 { arn_prof_set("jp.wins", arn_prof("jp.wins", 0.0) + 1.0) }
+        arn_jp_xp(xp)
+        st_set("arn_trial_msg", sel(w < 0.5, "Trial won: +" + num_str(xp) + " XP", "Trial lost: +" + num_str(xp) + " XP for trying"))
+        arn_ov("results")
+        arn_announce(sel(w < 0.5, "you_win", "you_lose"))
+        return 0.0
+    }
+    arn_ov("results")
+    if fg(1.0, "cpu") > 0.5 { arn_announce(sel(w < 0.5, "you_win", "you_lose")) } else { arn_announce(sel(w < 0.5, "p1_wins", "p2_wins")) }
+    return 0.0
+}
+fn arn_ov_update(dt) {
+    bind o = st_get("arn_ov", "")
+    st_set("arn_ov_t", st_get("arn_ov_t", 0.0) + dt)
+    bind t = st_get("arn_ov_t", 0.0)
+    if o == "vs" {
+        if t > 3.0 || t > 0.8 && arn_ok() { st_set("arn_ov", "") }
+        return 0.0
+    }
+    if o == "pause" {
+        bind items = arn_pause_items()
+        bind i = arn_list_nav("arn_ovi", len(items))
+        if arn_any("start") != "" || arn_back() || key_pressed("p") { st_set("arn_ov", "")  return 0.0 }
+        if arn_ok() {
+            bind it = list_get(items, i)
+            if it == "Resume" { st_set("arn_ov", "") }
+            if it == "Move List" { arn_ov("moves") }
+            if it == "Restart" { arn_goto(st_get("game_scene", "")) }
+            if it == "Character Select" { arn_to_title("select") }
+            if it == "Quit to Title" { arn_to_title("title") }
+            if it == "Job Master" { arn_job_open() }
+            if it == "Save" { arn_profile_save()  arn_toast("Saved.")  st_set("arn_ov", "") }
+            if str_starts_with(it, "Dummy") {
+                bind dm = st_get("arn_dummy", "stand")
+                st_set("arn_dummy", sel(dm == "stand", "guard", sel(dm == "guard", "jump", sel(dm == "jump", "cpu", "stand"))))
+            }
+        }
+        return 0.0
+    }
+    if o == "moves" {
+        if arn_back() || arn_ok() || arn_any("start") != "" { arn_ov("pause") }
+        return 0.0
+    }
+    if o == "results" {
+        bind items = sel(st_get("arn_mode", "") == "jobtrial", ["Back to the field"], ["Rematch", "Character Select", "Title"])
+        bind i = arn_list_nav("arn_ovi", len(items))
+        if t > 1.2 && arn_ok() {
+            bind it = list_get(items, i)
+            if it == "Rematch" { arn_goto(st_get("game_scene", "")) }
+            if it == "Character Select" { arn_to_title("select") }
+            if it == "Title" { arn_to_title("title") }
+            if it == "Back to the field" { arn_goto(st_get("arn_field_scene", "scenes/field.lscene")) }
+        }
+        return 0.0
+    }
+    if o == "win" {
+        if t > 2.5 && arn_ok() || t > 6.0 { arn_arcade_go() }
+        return 0.0
+    }
+    if o == "continue" {
+        bind left = 10.0 - floor(t)
+        bind i = arn_list_nav("arn_ovi", 2.0)
+        if left <= 0.0 || (t > 0.8 && arn_ok() && i == 1.0) {
+            arn_announce("game_over")
+            arn_to_title("title")
+            return 0.0
+        }
+        if t > 0.8 && arn_ok() && i == 0.0 {
+            st_set("arn_continues", st_get("arn_continues", 0.0) + 1.0)
+            arn_arcade_go()
+        }
+        return 0.0
+    }
+    if o == "cleared" {
+        if t > 3.0 && arn_ok() || t > 9.0 {
+            st_set("arn_ui", "credits")
+            st_set("arn_ui_t", 0.0)
+            arn_goto("scenes/ending.lscene")
+        }
+        return 0.0
+    }
+    if o == "job" { arn_job_update()  return 0.0 }
+    if o == "trials" { arn_trials_update()  return 0.0 }
+    return 0.0
+}
+fn arn_to_title(ui) {
+    st_set("arn_ui", ui)
+    if ui == "select" {
+        st_set("arn_sel_done0", 0.0)
+        st_set("arn_sel_done1", 0.0)
+    }
+    arn_goto("scenes/title.lscene")
+}
+
+# ── Job Master: stat points and job changes (GDD 6) ────────────────────────────
+fn arn_job_open() {
+    arn_ov("job")
+    st_set("arn_jobi", 0.0)
+}
+fn arn_job_rows() {
+    bind rows = ["str", "sta", "dex", "int"]
+    bind ch = arn_jp_changes()
+    bind i = 0.0
+    while i < len(ch) {
+        bind rows = list_push(rows, "job:" + list_get(ch, i))
+        bind i = i + 1.0
+    }
+    return list_push(rows, "close")
+}
+fn arn_job_update() {
+    bind rows = arn_job_rows()
+    bind i = arn_list_nav("arn_jobi", len(rows))
+    bind r = list_get(rows, i)
+    if arn_back() { st_set("arn_ov", "")  return 0.0 }
+    if arn_ok() || arn_any_nav() == "right" {
+        if r == "close" { st_set("arn_ov", "")  return 0.0 }
+        if l_has(["str", "sta", "dex", "int"], r) {
+            if arn_prof("jp.pts", 0.0) >= 1.0 {
+                arn_prof_set("jp." + r, arn_prof("jp." + r, 0.0) + 1.0)
+                arn_prof_set("jp.pts", arn_prof("jp.pts", 0.0) - 1.0)
+                arn_sfx_p("ui_ok", 0.8, 1.3)
+                bind hpk = fg(0.0, "hp") / max(1.0, fg(0.0, "hpmax"))
+                arn_fighter_init(0.0)
+                fs(0.0, "hp", fg(0.0, "hpmax") * hpk)
+            } else { arn_sfx_p("deny", 0.6, 1.0) }
+        }
+        if str_starts_with(r, "job:") && arn_ok() {
+            bind to = str_slice(r, 4.0, str_len(r) - 4.0)
+            arn_jp_change(to)
+            st_set("arn_p0_id", to)
+            arn_fighter_init(0.0)
+            arn_banner("JOB ADVANCE!  " + arn_fjob(to), 2.2)
+            arn_announce("job_advance")
+            arn_sfx_p("levelup", 1.0, 0.8)
+            arn_ring_fx(fg(0.0, "x"), fg(0.0, "y"), fg(0.0, "z"), arn_fcol(to))
+            arn_vo(arn_voice(to), "intro", 2.5)
+            st_set("arn_ov", "")
+        }
+    }
+    return 0.0
+}
+
+# ── the arena gate: three trial fights to pick from ───────────────────────────
+fn arn_trials_open(gate) {
+    bind lv = arn_prof("jp.lv", 1.0)
+    bind r = arn_roster()
+    bind opts = []
+    bind k = 0.0
+    while k < 3.0 {
+        bind o = list_get(r, floor(rand() * 9.0) % 9.0)
+        if o == "rainbo" || o == arn_prof("jp.job", "") { bind o = "vagrant" }
+        if lv >= 25.0 { bind o = list_get(r, 10.0 + floor(rand() * 7.99)) }
+        bind opts = list_push(opts, o + "|" + num_str(max(1.0, lv - 2.0 + k * 3.0)))
+        bind k = k + 1.0
+    }
+    if lv >= 28.0 { bind opts = list_push(opts, "rainbo|" + num_str(lv + 8.0)) }
+    st_set("arn_trials", opts)
+    st_set("arn_trial_gate", gate)
+    arn_ov("trials")
+}
+fn arn_trials_update() {
+    bind opts = st_get("arn_trials", [])
+    bind i = arn_list_nav("arn_ovi", len(opts) + 1.0)
+    if arn_back() || (arn_ok() && i >= len(opts)) { st_set("arn_ov", "")  return 0.0 }
+    if arn_ok() {
+        bind f = str_split(list_get(opts, i), "|")
+        st_set("arn_ov", "")
+        arn_trial_start(list_get(f, 0), to_number(list_get(f, 1)), st_get("arn_trial_gate", ""))
+    }
+    return 0.0
+}

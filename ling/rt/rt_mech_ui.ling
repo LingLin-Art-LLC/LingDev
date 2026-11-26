@@ -1,0 +1,349 @@
+# rt_mech_ui.ling - LingMecha menus (title scene): press start, main menu, frame select (with live 3D previews),
+# stage select, options; and the overlays in a fight: briefing, pause, results, continue, ending.
+
+fn mch_ui() { return st_get("mch_ui", "press") }
+fn mch_ui_set(s) {
+    st_set("mch_ui", s)
+    st_set("mch_ui_t", 0.0)
+    st_set("mch_menu_i", 0.0)
+}
+fn mch_ui_enter() {
+    if st_get("mch_ui", "") == "" || st_get("mch_ui_keep", 0.0) < 0.5 { mch_ui_set(sel(st_get("mch_seen_press", 0.0) > 0.5, "main", "press")) }
+    st_set("mch_ui_keep", 0.0)
+    st_set("mch_cam", "title")
+    mch_music("title")
+}
+fn mch_menu_move(n) {
+    bind e = mch_any_nav()
+    bind i = st_get("mch_menu_i", 0.0)
+    if e == "up" { bind i = i - 1.0 mch_sfx_p("ui_move", 0.6, 1.0) }
+    if e == "down" { bind i = i + 1.0 mch_sfx_p("ui_move", 0.6, 1.0) }
+    if i < 0.0 { bind i = n - 1.0 }
+    if i >= n { bind i = 0.0 }
+    st_set("mch_menu_i", i)
+    return e
+}
+fn mch_main_items() { return ["ARCADE", "VERSUS", "TRAINING", "OPTIONS", "QUIT"] }
+fn mch_ui_update(dt) {
+    st_set("mch_ui_t", st_get("mch_ui_t", 0.0) + dt)
+    bind s = mch_ui()
+    if s == "press" {
+        if mch_any("start") != "" || mch_any("ok") != "" {
+            st_set("mch_seen_press", 1.0)
+            mch_sfx("ui_ok")
+            mch_ui_set("main")
+        }
+        return 0.0
+    }
+    if s == "main" {
+        bind items = mch_main_items()
+        mch_menu_move(len(items))
+        bind dev = mch_any("ok")
+        if dev != "" && st_get("mch_ui_t", 0.0) > 0.2 {
+            mch_sfx("ui_ok")
+            bind it = list_get(items, st_get("mch_menu_i", 0.0))
+            st_set("mch_dev0", dev)
+            if it == "ARCADE" { mch_select_open("arcade", dev) }
+            if it == "VERSUS" { mch_select_open("versus", dev) }
+            if it == "TRAINING" { mch_select_open("training", dev) }
+            if it == "OPTIONS" { mch_ui_set("options") }
+            if it == "QUIT" { st_set("game_quit", 1.0) }
+        }
+        if mch_any("back") != "" && st_get("mch_ui_t", 0.0) > 0.2 { mch_ui_set("press") }
+        return 0.0
+    }
+    if s == "select" { mch_select_update(dt) return 0.0 }
+    if s == "stage" {
+        bind ids = mch_stage_ids()
+        mch_menu_move(len(ids))
+        if mch_any("ok") != "" && st_get("mch_ui_t", 0.0) > 0.2 {
+            mch_sfx("ui_ok")
+            bind sid = list_get(ids, st_get("mch_menu_i", 0.0))
+            st_set("mch_stage", sid)
+            mch_goto("scenes/" + mch_t("stages", sid, "scene") + ".lscene")
+        }
+        if mch_any("back") != "" && st_get("mch_ui_t", 0.0) > 0.2 { mch_sfx("ui_back") mch_select_open(st_get("mch_mode", "versus"), st_get("mch_dev0", "kb")) }
+        return 0.0
+    }
+    if s == "options" { mch_options_update(dt) return 0.0 }
+}
+fn mch_stage_ids() {
+    bind ids = mch_ids("stages")
+    if mch_prof("boss_open", 0.0) > 0.5 { return ids }
+    bind out = list_new()
+    bind i = 0.0
+    while i < len(ids) { if list_get(ids, i) != "core" { bind out = list_push(out, list_get(ids, i)) } bind i = i + 1.0 }
+    return out
+}
+
+# ── frame select ──────────────────────────────────────────────────────────────
+fn mch_select_open(mode, dev) {
+    st_set("mch_mode", mode)
+    st_set("mch_sel_dev0", dev)
+    st_set("mch_sel_dev1", "")
+    st_set("mch_pick0", "")
+    st_set("mch_pick1", "")
+    st_set("mch_rival_pick", 0.0)
+    bind r = mch_roster()
+    st_set("mch_c0", max(0.0, l_index(r, st_get("mch_p0_id", "sol"))))
+    st_set("mch_c1", min(len(r) - 1.0, 1.0))
+    mch_ui_set("select")
+}
+fn mch_sel_cursor(k, e, n) {
+    bind key = "mch_c" + num_str(k)
+    bind c = st_get(key, 0.0)
+    bind cols = 3.0
+    if e == "left" { bind c = c - 1.0 }
+    if e == "right" { bind c = c + 1.0 }
+    if e == "up" { bind c = c - cols }
+    if e == "down" { bind c = c + cols }
+    if e != "" { mch_sfx_p("ui_move", 0.6, 1.0) }
+    if c < 0.0 { bind c = c + n }
+    if c >= n { bind c = c - n }
+    st_set(key, c)
+}
+fn mch_select_update(dt) {
+    bind r = mch_roster()
+    bind n = len(r)
+    bind d0 = st_get("mch_sel_dev0", "kb")
+    bind d1 = st_get("mch_sel_dev1", "")
+    bind mode = st_get("mch_mode", "arcade")
+    bind ready = st_get("mch_ui_t", 0.0) > 0.25
+    # a second device joins a versus match with A / Start
+    if mode == "versus" && d1 == "" {
+        bind ds = mch_devs()
+        bind i = 0.0
+        while i < len(ds) {
+            bind dv = list_get(ds, i)
+            if dv != d0 && (mch_pressed(dv, "ok") || mch_pressed(dv, "start")) && dv != "kb" {
+                st_set("mch_sel_dev1", dv)
+                bind d1 = dv
+                mch_sfx("ui_ok")
+                mch_toast("PLAYER 2 JOINS (" + mch_dev_name(dv) + ")")
+            }
+            bind i = i + 1.0
+        }
+    }
+    # player 1 (or the rival pick for a one-player versus)
+    bind k0 = sel(st_get("mch_rival_pick", 0.0) > 0.5, 1.0, 0.0)
+    if st_get("mch_pick0", "") == "" || st_get("mch_rival_pick", 0.0) > 0.5 {
+        mch_sel_cursor(k0, mch_nav(d0), n)
+        if st_get("mch_auto", 0.0) > 0.5 && mch_any("ok") != "" && d0 != "kb" { bind ready = ready }
+        if ready && (mch_pressed(d0, "ok") || (st_get("mch_auto_fire", 0.0) > 0.5)) {
+            mch_sfx("ui_ok")
+            bind pick = list_get(r, st_get("mch_c" + num_str(k0), 0.0))
+            if k0 < 0.5 {
+                st_set("mch_pick0", pick)
+                mch_announce("pick_" + pick)
+                if mode == "arcade" { mch_arcade_start(pick, d0) return 0.0 }
+                if mode == "training" {
+                    st_set("mch_p0_id", pick) st_set("mch_p0_dev", d0) st_set("mch_p0_cpu", 0.0)
+                    st_set("mch_p1_id", "sol") st_set("mch_p1_dev", "cpu") st_set("mch_p1_cpu", 1.0)
+                    mch_goto("scenes/canyon.lscene")
+                    return 0.0
+                }
+                if st_get("mch_sel_dev1", "") == "" { st_set("mch_rival_pick", 1.0) }
+            } else {
+                st_set("mch_pick1", pick)
+                st_set("mch_rival_pick", 0.0)
+            }
+            st_set("mch_ui_t", 0.0)
+        }
+        if ready && mch_pressed(d0, "back") {
+            mch_sfx("ui_back")
+            if st_get("mch_rival_pick", 0.0) > 0.5 { st_set("mch_rival_pick", 0.0) st_set("mch_pick0", "") }
+            else { mch_ui_set("main") return 0.0 }
+        }
+    } else if ready && mch_pressed(d0, "back") && st_get("mch_pick1", "") == "" {
+        st_set("mch_pick0", "")
+    }
+    # player 2's own cursor
+    if d1 != "" && st_get("mch_pick1", "") == "" {
+        mch_sel_cursor(1.0, mch_nav(d1), n)
+        if mch_pressed(d1, "ok") && ready {
+            mch_sfx("ui_ok")
+            st_set("mch_pick1", list_get(r, st_get("mch_c1", 0.0)))
+        }
+    }
+    # both picked: on to the stage
+    if st_get("mch_pick0", "") != "" && st_get("mch_pick1", "") != "" {
+        st_set("mch_p0_id", st_get("mch_pick0", "")) st_set("mch_p0_dev", d0) st_set("mch_p0_cpu", st_get("mch_test_p0cpu", 0.0))
+        st_set("mch_p1_id", st_get("mch_pick1", ""))
+        st_set("mch_p1_dev", sel(d1 == "", "cpu", d1))
+        st_set("mch_p1_cpu", sel(d1 == "", mch_prof("cpu", 4.0), 0.0))
+        mch_ui_set("stage")
+    }
+}
+fn mch_toast(s) {
+    st_set("mch_toast", s)
+    st_set("mch_toast_t", 2.0)
+}
+
+# ── options ───────────────────────────────────────────────────────────────────
+fn mch_options_update(dt) {
+    bind n = 7.0
+    bind e = mch_menu_move(n)
+    bind i = st_get("mch_menu_i", 0.0)
+    bind dv = 0.0
+    if e == "left" { bind dv = 0.0 - 1.0 }
+    if e == "right" { bind dv = 1.0 }
+    if dv != 0.0 {
+        mch_sfx_p("ui_move", 0.6, 1.0)
+        if i == 0.0 { mch_prof_set("cpu", clampf(mch_prof("cpu", 4.0) + dv, 1.0, 8.0)) }
+        if i == 1.0 { mch_prof_set("music", clampf(mch_prof("music", 0.7) + dv * 0.1, 0.0, 1.0)) st_set("rpg_music_vol", mch_prof("music", 0.7)) plat_music_volume(mch_prof("music", 0.7)) }
+        if i == 2.0 { mch_prof_set("sfx", clampf(mch_prof("sfx", 0.9) + dv * 0.1, 0.0, 1.0)) mch_sfx("hit") }
+        if i == 3.0 { mch_prof_set("voice", clampf(mch_prof("voice", 1.0) + dv * 0.1, 0.0, 1.0)) mch_announce("ready") }
+        if i == 4.0 { mch_prof_set("rumble", sel(mch_prof("rumble", 1.0) > 0.5, 0.0, 1.0)) }
+        if i == 5.0 { mch_prof_set("cam", sel(mch_prof("cam", 0.0) > 0.5, 0.0, 1.0)) }
+    }
+    if (mch_any("ok") != "" && i == 6.0) || mch_any("back") != "" {
+        mch_sfx("ui_back")
+        mch_profile_save()
+        mch_ui_set("main")
+    }
+}
+fn mch_options_rows() {
+    return ["CPU LEVEL   " + num_str(mch_prof("cpu", 4.0)), "MUSIC   " + num_str(floor(mch_prof("music", 0.7) * 10.0 + 0.5)), "SOUND   " + num_str(floor(mch_prof("sfx", 0.9) * 10.0 + 0.5)), "VOICES   " + num_str(floor(mch_prof("voice", 1.0) * 10.0 + 0.5)), "RUMBLE   " + sel(mch_prof("rumble", 1.0) > 0.5, "ON", "OFF"), "CAMERA   " + sel(mch_prof("cam", 0.0) > 0.5, "DUEL VIEW", "CHASE"), "BACK"]
+}
+
+# ── 3D in the title scene: a hangar lineup, or the frames you are picking ─────
+fn mch_preview(u, id, x, z, yaw, t) {
+    if mgs(u, "id") != id {
+        mch_unit_init(u, id, "cpu", 0.0, x, z, yaw)
+    }
+    ms(u, "x", x) ms(u, "z", z) ms(u, "y", 0.0)
+    ms(u, "yaw", yaw)
+    ms(u, "ground", 1.0)
+    ms(u, "fire_l", sel(sin(t * 0.9 + u) > 0.7, 0.3, 0.0))
+    ms(u, "aim_p", 0.0)
+    ms(u, "aim_y", 0.0)
+    ms(u, "ph", t * 1.5)
+    ms(u, "mvamp", 0.0)
+    if mgs(u, "ctrl") == "hover" { ms(u, "bob", sin(t * 3.0) * 0.08 - 0.25) }
+    if mgs(u, "ctrl") == "bits" { mch_bits_idle(u, t) }
+    mch_draw_mech(u, t)
+}
+fn mch_bits_idle(u, t) {
+    bind b = 0.0
+    while b < 4.0 {
+        bind a = b * 1.5708 + t * 1.2
+        st_set("mbit" + num_str(u) + "." + num_str(b), [mg(u, "x") + sin(a) * 2.4, mg(u, "y") - 3.6 + sin(t * 2.0 + b) * 0.3, mg(u, "z") + cos(a) * 2.4, a])
+        bind b = b + 1.0
+    }
+}
+fn mch_ui_world(t) {
+    bind s = mch_ui()
+    if s == "select" || s == "stage" {
+        bind r = mch_roster()
+        bind id0 = st_get("mch_pick0", "")
+        if id0 == "" { bind id0 = list_get(r, st_get("mch_c0", 0.0)) }
+        bind show1 = st_get("mch_mode", "") == "versus" && (st_get("mch_rival_pick", 0.0) > 0.5 || st_get("mch_sel_dev1", "") != "" || st_get("mch_pick1", "") != "")
+        if show1 {
+            bind id1 = st_get("mch_pick1", "")
+            if id1 == "" { bind id1 = list_get(r, st_get("mch_c1", 0.0)) }
+            mch_preview(10.0, id0, 0.0 - 3.6, 0.0, 3.14159 + 0.5 + sin(t * 0.5) * 0.3, t)
+            mch_preview(11.0, id1, 3.6, 0.0, 3.14159 - 0.5 - sin(t * 0.5) * 0.3, t)
+        } else {
+            mch_preview(10.0, id0, 0.0, 0.0, 3.14159 + t * 0.6, t)
+        }
+        return 0.0
+    }
+    # the hangar: the roster stands in a curve
+    bind r = mch_roster()
+    bind n = len(r)
+    bind i = 0.0
+    while i < n {
+        bind a = (i - (n - 1.0) * 0.5) * 0.34
+        mch_preview(10.0 + i, list_get(r, i), sin(a) * 15.0, cos(a) * 15.0 - 6.0, 3.14159 + a, t)
+        bind i = i + 1.0
+    }
+}
+
+# ── overlays in a fight ───────────────────────────────────────────────────────
+fn mch_ov_open(name) {
+    st_set("mch_ov", name)
+    st_set("mch_ov_t", 0.0)
+    st_set("mch_menu_i", 0.0)
+    if name == "continue" { st_set("mch_cont_n", 9.0) }
+    if name == "ending" { mch_music("title") }
+}
+fn mch_pause_open() {
+    mch_ov_open("pause")
+    mch_sfx("ui_ok")
+}
+fn mch_pause_items() {
+    if st_get("mch_mode", "") == "training" { return ["RESUME", "SWAP CPU ON / OFF", "COMMAND LIST", "QUIT TO TITLE"] }
+    return ["RESUME", "COMMAND LIST", "QUIT TO TITLE"]
+}
+fn mch_to_title() {
+    st_set("mch_ui_keep", 1.0)
+    st_set("mch_ui", "main")
+    mch_goto("scenes/title.lscene")
+}
+fn mch_ov_update(dt) {
+    bind ov = st_get("mch_ov", "")
+    st_set("mch_ov_t", st_get("mch_ov_t", 0.0) + dt)
+    bind ready = st_get("mch_ov_t", 0.0) > 0.35
+    if ov == "brief" {
+        if ready && (mch_any("ok") != "" || mch_any("start") != "") {
+            mch_sfx("ui_ok")
+            st_set("mch_ov", "")
+        }
+        return 0.0
+    }
+    if ov == "pause" {
+        bind items = mch_pause_items()
+        mch_menu_move(len(items))
+        if st_get("mch_show_cmds", 0.0) > 0.5 {
+            if mch_any("ok") != "" || mch_any("back") != "" { st_set("mch_show_cmds", 0.0) }
+            return 0.0
+        }
+        if ready && mch_any("start") != "" || mch_any("back") != "" && ready { st_set("mch_ov", "") return 0.0 }
+        if ready && mch_any("ok") != "" {
+            bind it = list_get(items, st_get("mch_menu_i", 0.0))
+            mch_sfx("ui_ok")
+            if it == "RESUME" { st_set("mch_ov", "") }
+            if it == "COMMAND LIST" { st_set("mch_show_cmds", 1.0) }
+            if it == "SWAP CPU ON / OFF" { ms(1.0, "cpu", sel(mg(1.0, "cpu") > 0.5, 0.0, 1.0)) mch_input_clear(1.0) mch_toast(sel(mg(1.0, "cpu") > 0.5, "DUMMY FIGHTS BACK", "DUMMY STANDS STILL")) }
+            if it == "QUIT TO TITLE" { st_set("mch_ov", "") mch_to_title() }
+        }
+        return 0.0
+    }
+    if ov == "results" {
+        bind arcade = st_get("mch_mode", "") == "arcade"
+        bind items = sel(arcade, ["NEXT MISSION", "QUIT TO TITLE"], ["REMATCH", "FRAME SELECT", "QUIT TO TITLE"])
+        mch_menu_move(len(items))
+        if ready && mch_any("ok") != "" {
+            mch_sfx("ui_ok")
+            bind it = list_get(items, st_get("mch_menu_i", 0.0))
+            st_set("mch_ov", "")
+            if it == "NEXT MISSION" { mch_arcade_next() }
+            if it == "REMATCH" { mch_fight_begin() }
+            if it == "FRAME SELECT" {
+                st_set("mch_ui_keep", 1.0)
+                st_set("mch_ui", "select")
+                mch_select_open("versus", st_get("mch_p0_dev", "kb"))
+                st_set("mch_ui_keep", 1.0)
+                mch_goto("scenes/title.lscene")
+            }
+            if it == "QUIT TO TITLE" { mch_to_title() }
+        }
+        return 0.0
+    }
+    if ov == "continue" {
+        st_set("mch_cont_n", st_get("mch_cont_n", 9.0) - dt)
+        if ready && (mch_any("ok") != "" || mch_any("start") != "") {
+            mch_sfx("ui_ok")
+            st_set("mch_continues", st_get("mch_continues", 0.0) + 1.0)
+            st_set("mch_ov", "")
+            st_set("mch_brief_pending", 0.0)
+            mch_fight_begin()
+            return 0.0
+        }
+        if st_get("mch_cont_n", 0.0) <= 0.0 || mch_any("back") != "" && ready { st_set("mch_ov", "") mch_to_title() }
+        return 0.0
+    }
+    if ov == "ending" {
+        if st_get("mch_ov_t", 0.0) > 3.0 && (mch_any("ok") != "" || mch_any("start") != "") { st_set("mch_ov", "") mch_to_title() }
+    }
+}

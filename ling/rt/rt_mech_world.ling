@@ -1,0 +1,695 @@
+# rt_mech_world.ling - LingMecha world: the arena (scene boxes and cylinders tagged "wall" are cover you can stand
+# on), units, the eight control models, and the elastic chase / duel cameras.
+# Coordinates: y down (the floor is y = 0), facing yaw points along (sin yaw, cos yaw); a mech's right is (cos, -sin).
+
+# ── arena ─────────────────────────────────────────────────────────────────────
+fn mch_world_collect() {
+    bind xs = list_new() bind zs = list_new() bind hx = list_new() bind hz = list_new()
+    bind tops = list_new() bind bots = list_new() bind kinds = list_new()
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "tag") == "wall" && nd_get(i, "vis") > 0.5 {
+            bind k = nd_get(i, "kind")
+            bind wp = nd_world_pos(i)
+            bind sy = nd_get(i, "sy")
+            bind xs = list_push(xs, list_get(wp, 0))
+            bind zs = list_push(zs, list_get(wp, 2))
+            bind hx = list_push(hx, nd_get(i, "sx"))
+            bind hz = list_push(hz, nd_get(i, "sz"))
+            bind tops = list_push(tops, list_get(wp, 1) - sy)
+            bind bots = list_push(bots, list_get(wp, 1) + sy)
+            bind kinds = list_push(kinds, sel(k == "cylinder", 1.0, 0.0))
+        }
+        bind i = i + 1.0
+    }
+    st_set("mw_x", xs) st_set("mw_z", zs) st_set("mw_hx", hx) st_set("mw_hz", hz)
+    st_set("mw_top", tops) st_set("mw_bot", bots) st_set("mw_kind", kinds)
+    st_set("mw_r", to_number(sc_ex("arena", "46")))
+}
+fn mch_wall_n() { return len(st_get("mw_x", [])) }
+# the highest surface under (x, z) that the feet at y are on or above
+fn mch_floor_at(x, z, y) {
+    bind best = 0.0
+    bind xs = st_get("mw_x", []) bind zs = st_get("mw_z", []) bind hx = st_get("mw_hx", []) bind hz = st_get("mw_hz", [])
+    bind tops = st_get("mw_top", []) bind kinds = st_get("mw_kind", [])
+    bind i = 0.0
+    while i < len(xs) {
+        bind top = list_get(tops, i)
+        if top < best && top >= y - 0.7 {
+            bind dx = x - list_get(xs, i)
+            bind dz = z - list_get(zs, i)
+            bind inside = false
+            if list_get(kinds, i) > 0.5 { bind inside = dx * dx + dz * dz < list_get(hx, i) * list_get(hx, i) }
+            else { bind inside = abs(dx) < list_get(hx, i) && abs(dz) < list_get(hz, i) }
+            if inside { bind best = top }
+        }
+        bind i = i + 1.0
+    }
+    return best
+}
+# push a body of radius r with feet at y out of the cover it is inside
+fn mch_push_out(x, y, z, r) {
+    bind xs = st_get("mw_x", []) bind zs = st_get("mw_z", []) bind hx = st_get("mw_hx", []) bind hz = st_get("mw_hz", [])
+    bind tops = st_get("mw_top", []) bind bots = st_get("mw_bot", []) bind kinds = st_get("mw_kind", [])
+    bind hit = 0.0
+    bind i = 0.0
+    while i < len(xs) {
+        # only when the feet are below the top (we are beside it, not on it)
+        if y > list_get(tops, i) + 0.35 && y - 3.0 < list_get(bots, i) {
+            bind cx = list_get(xs, i)
+            bind cz = list_get(zs, i)
+            if list_get(kinds, i) > 0.5 {
+                bind dx = x - cx
+                bind dz = z - cz
+                bind d = sqrt(dx * dx + dz * dz)
+                bind rr = list_get(hx, i) + r
+                if d < rr && d > 0.001 {
+                    bind x = cx + dx / d * rr
+                    bind z = cz + dz / d * rr
+                    bind hit = 1.0
+                }
+            } else {
+                bind ex = list_get(hx, i) + r
+                bind ez = list_get(hz, i) + r
+                bind dx = x - cx
+                bind dz = z - cz
+                if abs(dx) < ex && abs(dz) < ez {
+                    bind px = ex - abs(dx)
+                    bind pz = ez - abs(dz)
+                    if px < pz { bind x = cx + sel(dx < 0.0, 0.0 - ex, ex) } else { bind z = cz + sel(dz < 0.0, 0.0 - ez, ez) }
+                    bind hit = 1.0
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    # the arena edge
+    bind ar = st_get("mw_r", 46.0) - r
+    bind d = sqrt(x * x + z * z)
+    if d > ar {
+        bind x = x / d * ar
+        bind z = z / d * ar
+        bind hit = 1.0
+    }
+    return [x, z, hit]
+}
+# segment a -> b against the cover (slab test on each box; cylinders as boxes): the fraction 0..1 where it hits
+fn mch_ray_block(ax, ay, az, bx, by, bz) {
+    bind xs = st_get("mw_x", []) bind zs = st_get("mw_z", []) bind hx = st_get("mw_hx", []) bind hz = st_get("mw_hz", [])
+    bind tops = st_get("mw_top", []) bind bots = st_get("mw_bot", []) bind kinds = st_get("mw_kind", [])
+    bind best = 1.0
+    bind dx = bx - ax bind dy = by - ay bind dz = bz - az
+    bind i = 0.0
+    while i < len(xs) {
+        bind shrink = sel(list_get(kinds, i) > 0.5, 0.85, 1.0)
+        bind lo = 0.0
+        bind hi = best
+        bind ok = true
+        # x slab
+        bind mn = list_get(xs, i) - list_get(hx, i) * shrink
+        bind mx = list_get(xs, i) + list_get(hx, i) * shrink
+        if abs(dx) < 0.00001 { if ax < mn || ax > mx { bind ok = false } }
+        else {
+            bind t1 = (mn - ax) / dx bind t2 = (mx - ax) / dx
+            bind lo = max(lo, min(t1, t2)) bind hi = min(hi, max(t1, t2))
+        }
+        bind mn = list_get(zs, i) - list_get(hz, i) * shrink
+        bind mx = list_get(zs, i) + list_get(hz, i) * shrink
+        if abs(dz) < 0.00001 { if az < mn || az > mx { bind ok = false } }
+        else {
+            bind t1 = (mn - az) / dz bind t2 = (mx - az) / dz
+            bind lo = max(lo, min(t1, t2)) bind hi = min(hi, max(t1, t2))
+        }
+        bind mn = list_get(tops, i)
+        bind mx = list_get(bots, i)
+        if abs(dy) < 0.00001 { if ay < mn || ay > mx { bind ok = false } }
+        else {
+            bind t1 = (mn - ay) / dy bind t2 = (mx - ay) / dy
+            bind lo = max(lo, min(t1, t2)) bind hi = min(hi, max(t1, t2))
+        }
+        if ok && lo <= hi && lo < best { bind best = lo }
+        bind i = i + 1.0
+    }
+    return best
+}
+fn mch_los(a, b) {
+    return mch_ray_block(mg(a, "x"), mg(a, "y") - 2.0, mg(a, "z"), mg(b, "x"), mg(b, "y") - 2.0, mg(b, "z")) > 0.98
+}
+
+# ── units ─────────────────────────────────────────────────────────────────────
+fn mch_unit_init(u, id, dev, cpu, x, z, yaw) {
+    bind keys = ["vx", "vy", "vz", "dash_t", "dash_lag", "dash_cd", "airdash", "jumps", "abil_cd", "abil_t", "hit_t", "down_t", "inv_t", "melee_t", "melee_hit", "fire_l", "fire_r", "fire_c", "recoil_l", "recoil_r", "aim_p", "aim_y", "turret", "mvamp", "mvdir", "ph", "lean_f", "lean_r", "tilt", "roll", "bob", "flash", "guard", "charge_l", "charge_r", "charge_c", "cloak_t", "blink_t", "anchor", "fist_out", "od", "od_t", "stream_l", "stream_t", "dmg_dealt", "combo", "combo_t", "thrusting", "lock_lost", "dive_t", "ram_t", "ram_hit", "decoy_t", "shield_t", "alert", "land_t", "scope", "step_t", "bits_t", "bits_mode", "wall_t", "glide", "kd_t"]
+    bind i = 0.0
+    while i < len(keys) { ms(u, list_get(keys, i), 0.0) bind i = i + 1.0 }
+    ms(u, "id", id)
+    ms(u, "ctrl", mch_ctrl(id))
+    ms(u, "dev", dev)
+    ms(u, "cpu", cpu)
+    ms(u, "x", x) ms(u, "y", 0.0) ms(u, "z", z)
+    ms(u, "yaw", yaw)
+    ms(u, "ground", 1.0)
+    bind hp = mch_tn("mechs", id, "hp")
+    if id == "rainbo" && st_get("mch_mode", "") == "arcade" { bind hp = hp * (0.8 + 0.1 * mch_prof("cpu", 4.0) / 4.0) }
+    ms(u, "hp", hp)
+    ms(u, "hpmax", hp)
+    ms(u, "scale", max(0.5, mch_tn("mechs", id, "scale")))
+    ms(u, "rad", 1.0 * mg(u, "scale"))
+    ms(u, "st", "ok")
+    ms(u, "g_l", 100.0) ms(u, "g_r", 100.0) ms(u, "g_c", 100.0)
+    ms(u, "fuel", 100.0)
+    ms(u, "nitro", 100.0)
+    ms(u, "charges", 3.0)
+    ms(u, "wallhp", 100.0)
+    ms(u, "speed", mch_tn("mechs", id, "speed"))
+    ms(u, "turn", mch_tn("mechs", id, "turn"))
+    ms(u, "dashv", mch_tn("mechs", id, "dash"))
+    ms(u, "jumpv", mch_tn("mechs", id, "jump"))
+    mch_model_load(id)
+    mch_bits_reset(u)
+}
+fn mch_alive(u) { return mgs(u, "st") == "ok" }
+fn mch_can_act(u) { return mch_alive(u) && mg(u, "hit_t") <= 0.0 && mg(u, "down_t") <= 0.0 && st_get("mch_freeze", 0.0) <= 0.0 && st_get("mch_phase", "") == "fight" }
+fn mch_dist(a, b) {
+    bind dx = mg(a, "x") - mg(b, "x")
+    bind dz = mg(a, "z") - mg(b, "z")
+    return sqrt(dx * dx + dz * dz)
+}
+fn mch_yaw_to(a, b) { return atan2(mg(b, "x") - mg(a, "x"), mg(b, "z") - mg(a, "z")) }
+fn ang_wrap(a) {
+    bind a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
+    return a
+}
+fn ang_to(a, b, step) {
+    bind d = ang_wrap(b - a)
+    if abs(d) <= step { return b }
+    return a + sel(d > 0.0, step, 0.0 - step)
+}
+# the point a unit aims at: its foe's chest, or the decoy it fell for
+fn mch_target_pt(u) {
+    bind f = mfoe(u)
+    if mg(f, "decoy_t") > 0.0 && st_get("mch_decoy_fool." + num_str(u), 0.0) > 0.5 {
+        return [mg(f, "dx"), 0.0 - 2.0, mg(f, "dz")]
+    }
+    return [mg(f, "x"), mg(f, "y") - 2.0 * mg(f, "scale"), mg(f, "z")]
+}
+
+# ── movement: one control model per mech ──────────────────────────────────────
+fn mch_move(u, dt) {
+    bind ctrl = mgs(u, "ctrl")
+    bind f = mfoe(u)
+    bind act = mch_can_act(u)
+    bind ix = sel(act, mg(u, "ix"), 0.0)
+    bind iy = sel(act, mg(u, "iy"), 0.0)
+    # timers
+    bind tk = ["dash_t", "dash_lag", "dash_cd", "abil_cd", "abil_t", "hit_t", "down_t", "inv_t", "melee_t", "fire_l", "fire_r", "fire_c", "flash", "cloak_t", "blink_t", "od_t", "dive_t", "ram_t", "decoy_t", "shield_t", "land_t", "step_t", "combo_t", "kd_t"]
+    bind i = 0.0
+    while i < len(tk) {
+        bind k = list_get(tk, i)
+        bind v = mg(u, k)
+        if v > 0.0 { ms(u, k, max(0.0, v - dt)) }
+        bind i = i + 1.0
+    }
+    ms(u, "recoil_l", max(0.0, mg(u, "recoil_l") - dt * 5.0))
+    ms(u, "recoil_r", max(0.0, mg(u, "recoil_r") - dt * 5.0))
+    if mg(u, "combo_t") <= 0.0 { ms(u, "combo", 0.0) }
+    bind yaw = mg(u, "yaw")
+    bind tyaw = mch_yaw_to(u, f)
+    bind cloaked = mg(f, "cloak_t") > 0.0
+    # facing: turn toward the lock at the mech's turn rate (VO style: circle fast enough and you slip out of it)
+    if ctrl != "drive" && ctrl != "hover" && mch_alive(u) && mg(u, "down_t") <= 0.0 {
+        bind rate = mg(u, "turn") * sel(mg(u, "dash_t") > 0.0, 0.55, 1.0) * sel(mg(u, "scope") > 0.5, 0.45, 1.0)
+        if cloaked { bind rate = rate * 0.2 }
+        bind yaw = ang_to(yaw, tyaw, rate * dt)
+    }
+    # stick in world space, relative to facing (or to the camera for the drive model's steering)
+    bind sx = sin(yaw) bind cz = cos(yaw)
+    bind wx = sx * (0.0 - iy) + cz * ix
+    bind wz = cz * (0.0 - iy) - sx * ix
+    bind sl = sqrt(wx * wx + wz * wz)
+    if sl > 1.0 { bind wx = wx / sl bind wz = wz / sl bind sl = 1.0 }
+    bind vx = mg(u, "vx") bind vy = mg(u, "vy") bind vz = mg(u, "vz")
+    bind ground = mg(u, "ground") > 0.5
+    bind speed = mg(u, "speed") * sel(mg(u, "od_t") > 0.0, 1.15, 1.0)
+    bind grav = 30.0
+    if ctrl == "flyer" { bind grav = 16.0 }
+    if ctrl == "drive" {
+        mch_move_drive(u, dt, ix, iy, act)
+        return 0.0
+    }
+    if ctrl == "hover" {
+        mch_move_hover(u, dt, wx, wz, sl, act, tyaw)
+        return 0.0
+    }
+    bind guard = act && mg(u, "i.guard") > 0.5 && ground && mg(u, "dash_t") <= 0.0
+    ms(u, "guard", sel(guard, 1.0, 0.0))
+    if guard { bind speed = speed * 0.25 }
+    if mg(u, "scope") > 0.5 { bind speed = speed * 0.4 }
+    if mg(u, "anchor") > 0.5 { bind speed = 0.0 }
+    # dash start
+    if act && mg(u, "p.dash") > 0.5 && mg(u, "dash_cd") <= 0.0 {
+        bind ddx = wx bind ddz = wz
+        if sl < 0.2 { bind ddx = sx bind ddz = cz }
+        if ctrl == "blink" {
+            mch_blink(u, ddx, ddz)
+        } else if ground {
+            ms(u, "dash_t", sel(ctrl == "heavy", 0.5, 0.55))
+            ms(u, "dash_hold", 0.0)
+            ms(u, "ddx", ddx) ms(u, "ddz", ddz)
+            ms(u, "dash_cd", 0.25)
+            ms(u, "ram_hit", 0.0)
+            mch_sfx_at("dash", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.8)
+        } else if mg(u, "airdash") < sel(ctrl == "flyer", 9.0, 1.0) && ctrl != "heavy" && (ctrl != "flyer" || mg(u, "fuel") >= 15.0) {
+            ms(u, "dash_t", 0.42)
+            ms(u, "ddx", ddx) ms(u, "ddz", ddz)
+            ms(u, "airdash", mg(u, "airdash") + 1.0)
+            ms(u, "dash_cd", 0.3)
+            if ctrl == "flyer" { ms(u, "fuel", mg(u, "fuel") - 15.0) }
+            bind vy = min(vy, 0.0)
+            mch_sfx_at("dash", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.8)
+        }
+    }
+    # holding dash stretches a ground dash (up to 1 s)
+    if mg(u, "dash_t") > 0.0 && ground && mg(u, "i.dash") > 0.5 && mg(u, "dash_hold") < 0.45 {
+        ms(u, "dash_hold", mg(u, "dash_hold") + dt)
+        ms(u, "dash_t", mg(u, "dash_t") + dt)
+    }
+    if mg(u, "dash_t") > 0.0 && mg(u, "dash_t") <= dt && ground { ms(u, "dash_lag", 0.14) }
+    bind dvx = speed * wx
+    bind dvz = speed * wz
+    bind accel = 10.0
+    if mg(u, "dash_t") > 0.0 {
+        bind ds = mg(u, "dashv") * sel(mg(u, "od_t") > 0.0, 1.12, 1.0)
+        # a slight curve toward the stick during the dash
+        bind ddx = mg(u, "ddx") * 0.92 + wx * 0.08
+        bind ddz = mg(u, "ddz") * 0.92 + wz * 0.08
+        bind dl = max(0.001, sqrt(ddx * ddx + ddz * ddz))
+        ms(u, "ddx", ddx / dl) ms(u, "ddz", ddz / dl)
+        bind dvx = ddx / dl * ds
+        bind dvz = ddz / dl * ds
+        bind accel = 14.0
+        if !ground { bind vy = min(vy, 1.0) }
+    } else if mg(u, "dash_lag") > 0.0 {
+        bind dvx = 0.0 bind dvz = 0.0
+        bind accel = 8.0
+    }
+    if !ground && mg(u, "dash_t") <= 0.0 { bind accel = 2.5 }
+    if mg(u, "hit_t") > 0.0 || mg(u, "down_t") > 0.0 || !mch_alive(u) { bind dvx = 0.0 bind dvz = 0.0 bind accel = sel(ground, 3.0, 0.4) }
+    if mg(u, "melee_t") > 0.0 { bind dvx = mg(u, "mvx") bind dvz = mg(u, "mvz") bind accel = 20.0 }
+    if mg(u, "dive_t") > 0.0 {
+        bind tp = mch_target_pt(u)
+        bind ddx = list_get(tp, 0) - mg(u, "x")
+        bind ddy = list_get(tp, 1) + 1.0 - mg(u, "y")
+        bind ddz = list_get(tp, 2) - mg(u, "z")
+        bind dl = max(0.01, sqrt(ddx * ddx + ddy * ddy + ddz * ddz))
+        bind dvx = ddx / dl * 40.0 bind dvz = ddz / dl * 40.0
+        bind vy = ddy / dl * 40.0
+        bind accel = 30.0
+    }
+    bind k = min(1.0, accel * dt)
+    bind vx = vx + (dvx - vx) * k
+    bind vz = vz + (dvz - vz) * k
+    # jump / air steps / flight / glide
+    if act && mg(u, "p.jump") > 0.5 {
+        if ground {
+            bind vy = 0.0 - mg(u, "jumpv")
+            ms(u, "ground", 0.0)
+            bind ground = false
+            ms(u, "airdash", 0.0)
+            ms(u, "jumps", 0.0)
+            mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.7)
+        } else if ctrl == "lancer" && mg(u, "jumps") < 3.0 {
+            ms(u, "jumps", mg(u, "jumps") + 1.0)
+            bind vy = 0.0 - mg(u, "jumpv") * 0.8
+            bind vx = vx + wx * 9.0 bind vz = vz + wz * 9.0
+            mch_fx_ring(mg(u, "x"), mg(u, "y"), mg(u, "z"), c_rgb(255.0, 140.0, 200.0), 1.2)
+            mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.6)
+        }
+    }
+    ms(u, "thrusting", 0.0)
+    if ctrl == "flyer" && act && mg(u, "i.jump") > 0.5 && !ground && mg(u, "fuel") > 0.0 && mg(u, "p.jump") < 0.5 {
+        bind vy = max(0.0 - 10.0, vy - 52.0 * dt)
+        ms(u, "fuel", max(0.0, mg(u, "fuel") - 20.0 * dt))
+        ms(u, "thrusting", 1.0)
+    }
+    if ctrl == "flyer" {
+        if ground { ms(u, "fuel", min(100.0, mg(u, "fuel") + 35.0 * dt)) }
+        else if mg(u, "thrusting") < 0.5 { ms(u, "fuel", min(100.0, mg(u, "fuel") + 5.0 * dt)) }
+    }
+    ms(u, "glide", 0.0)
+    if (ctrl == "blink" || ctrl == "boss") && act && mg(u, "i.jump") > 0.5 && !ground && vy > 2.5 {
+        bind vy = 2.5
+        ms(u, "glide", 1.0)
+    }
+    if !ground && mg(u, "dash_t") <= 0.0 && mg(u, "dive_t") <= 0.0 { bind vy = vy + grav * dt }
+    if !ground && mg(u, "dash_t") > 0.0 { bind vy = vy + grav * 0.15 * dt }
+    # integrate
+    bind nx = mg(u, "x") + vx * dt
+    bind nz = mg(u, "z") + vz * dt
+    bind ny = mg(u, "y") + vy * dt
+    bind po = mch_push_out(nx, ny, nz, mg(u, "rad"))
+    bind nx = list_get(po, 0) bind nz = list_get(po, 1)
+    if list_get(po, 2) > 0.5 && mg(u, "dash_t") > 0.0 { ms(u, "wall_t", 0.2) }
+    bind fy = mch_floor_at(nx, nz, mg(u, "y"))
+    if ny >= fy && vy >= 0.0 {
+        if !ground {
+            if vy > 12.0 { ms(u, "land_t", 0.12) mch_shake(0.15) }
+            mch_sfx_at("land", nx, fy, nz, clampf(vy / 25.0, 0.3, 1.0))
+            mch_fx_dust(nx, fy, nz, 1.0)
+            ms(u, "dash_t", 0.0)
+            if mg(u, "dive_t") > 0.0 { ms(u, "dive_t", 0.0) mch_fx_ring(nx, fy, nz, c_rgb(200.0, 160.0, 255.0), 3.0) }
+        }
+        bind ny = fy
+        bind vy = 0.0
+        ms(u, "ground", 1.0)
+        ms(u, "airdash", 0.0)
+        ms(u, "jumps", 0.0)
+    } else if ny < fy - 0.05 || vy < 0.0 {
+        ms(u, "ground", 0.0)
+    }
+    if ny > fy { bind ny = fy }
+    ms(u, "x", nx) ms(u, "y", ny) ms(u, "z", nz)
+    ms(u, "vx", vx) ms(u, "vy", vy) ms(u, "vz", vz)
+    ms(u, "yaw", yaw)
+    ms(u, "fyaw", yaw)
+    mch_anim_state(u, dt, vx, vz, yaw)
+}
+# drive model (Gearwolf): the stick steers and throttles a car; it never auto-faces
+fn mch_move_drive(u, dt, ix, iy, act) {
+    bind yaw = mg(u, "yaw")
+    bind vx = mg(u, "vx") bind vy = mg(u, "vy") bind vz = mg(u, "vz")
+    bind ground = mg(u, "ground") > 0.5
+    bind fx = sin(yaw) bind fz = cos(yaw)
+    bind fwd = vx * fx + vz * fz
+    bind lat = vx * fz - vz * fx
+    bind drift = act && mg(u, "i.abil") > 0.5 && abs(fwd) > 6.0
+    bind steer = ix * mg(u, "turn") * (0.45 + 0.55 * min(1.0, abs(fwd) / 12.0)) * sel(drift, 1.7, 1.0) * sel(fwd < 0.0 - 1.0, 0.0 - 1.0, 1.0)
+    # with no throttle the wolf still swings its nose toward the lock
+    if abs(ix) < 0.1 && abs(iy) < 0.1 && act { bind yaw = ang_to(yaw, mch_yaw_to(u, mfoe(u)), 1.2 * dt) }
+    if mch_alive(u) && mg(u, "down_t") <= 0.0 { bind yaw = yaw + steer * dt }
+    bind maxv = mg(u, "speed")
+    bind thr = 0.0 - iy
+    bind nitro = act && mg(u, "i.dash") > 0.5 && mg(u, "nitro") > 0.0
+    if nitro {
+        bind thr = 1.0
+        bind maxv = maxv * 1.6
+        ms(u, "nitro", max(0.0, mg(u, "nitro") - 38.0 * dt))
+        ms(u, "dash_t", 0.05)
+    } else { ms(u, "nitro", min(100.0, mg(u, "nitro") + sel(drift, 30.0, 9.0) * dt)) }
+    if mg(u, "ram_t") > 0.0 { bind thr = 1.0 bind maxv = maxv * 1.9 }
+    if ground {
+        if thr > 0.05 { bind fwd = fwd + thr * sel(nitro, 46.0, 26.0) * dt }
+        else if thr < 0.0 - 0.05 { bind fwd = fwd + thr * sel(fwd > 0.0, 34.0, 16.0) * dt }
+        else { bind fwd = fwd * max(0.0, 1.0 - 1.4 * dt) }
+        bind fwd = clampf(fwd, 0.0 - 8.0, maxv)
+        bind lat = lat * max(0.0, 1.0 - sel(drift, 1.6, 9.0) * dt)
+        if drift && st_get("game_frames", 0.0) % 3.0 < 0.5 { mch_fx_dust(mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.6) }
+    }
+    if mg(u, "hit_t") > 0.0 || mg(u, "down_t") > 0.0 || !mch_alive(u) { bind fwd = fwd * max(0.0, 1.0 - 3.0 * dt) }
+    bind fx = sin(yaw) bind fz = cos(yaw)
+    bind vx = fx * fwd + fz * lat
+    bind vz = fz * fwd - fx * lat
+    if act && mg(u, "p.jump") > 0.5 && ground {
+        bind vy = 0.0 - mg(u, "jumpv")
+        bind vx = vx + fx * 6.0 bind vz = vz + fz * 6.0
+        ms(u, "ground", 0.0)
+        bind ground = false
+        mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.7)
+    }
+    if !ground { bind vy = vy + 30.0 * dt }
+    bind nx = mg(u, "x") + vx * dt
+    bind nz = mg(u, "z") + vz * dt
+    bind ny = mg(u, "y") + vy * dt
+    bind po = mch_push_out(nx, ny, nz, mg(u, "rad"))
+    if list_get(po, 2) > 0.5 {
+        # bonk: lose most of the speed
+        bind vx = vx * 0.4 bind vz = vz * 0.4
+        if abs(fwd) > 14.0 { mch_shake(0.1) mch_sfx_at("land", nx, ny, nz, 0.6) }
+    }
+    bind nx = list_get(po, 0) bind nz = list_get(po, 1)
+    bind fy = mch_floor_at(nx, nz, mg(u, "y"))
+    if ny >= fy && vy >= 0.0 {
+        if !ground { mch_sfx_at("land", nx, fy, nz, 0.6) mch_fx_dust(nx, fy, nz, 1.0) }
+        bind ny = fy bind vy = 0.0
+        ms(u, "ground", 1.0)
+    } else if ny < fy - 0.05 { ms(u, "ground", 0.0) }
+    ms(u, "x", nx) ms(u, "y", ny) ms(u, "z", nz)
+    ms(u, "vx", vx) ms(u, "vy", vy) ms(u, "vz", vz)
+    ms(u, "yaw", yaw)
+    ms(u, "fyaw", yaw)
+    ms(u, "drift", sel(drift, 1.0, 0.0))
+    mch_anim_state(u, dt, vx, vz, yaw)
+}
+# hover model (Tidemaw): an inertial skirt that slides; the turret tracks the lock on its own
+fn mch_move_hover(u, dt, wx, wz, sl, act, tyaw) {
+    bind vx = mg(u, "vx") bind vy = mg(u, "vy") bind vz = mg(u, "vz")
+    bind yaw = mg(u, "yaw")
+    bind ground = mg(u, "ground") > 0.5
+    bind anchored = mg(u, "anchor") > 0.5
+    if act && !anchored {
+        bind vx = vx + wx * 20.0 * dt
+        bind vz = vz + wz * 20.0 * dt
+    }
+    if act && mg(u, "p.dash") > 0.5 && mg(u, "dash_cd") <= 0.0 && !anchored {
+        bind ddx = wx bind ddz = wz
+        if sl < 0.2 { bind ddx = cos(yaw) * sel(rnd() < 0.5, 1.0, 0.0 - 1.0) bind ddz = 0.0 - sin(yaw) * 1.0 }
+        bind vx = vx + ddx * 20.0
+        bind vz = vz + ddz * 20.0
+        ms(u, "dash_t", 0.4)
+        ms(u, "dash_cd", 0.8)
+        mch_sfx_at("dash", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+    }
+    bind fric = sel(anchored, 12.0, 1.3)
+    bind vx = vx * max(0.0, 1.0 - fric * dt)
+    bind vz = vz * max(0.0, 1.0 - fric * dt)
+    bind v = sqrt(vx * vx + vz * vz)
+    bind maxv = mg(u, "speed") * 2.2
+    if v > maxv { bind vx = vx / v * maxv bind vz = vz / v * maxv }
+    # the hull swings toward travel; the turret makes up the rest of the way to the lock
+    if v > 2.0 { bind yaw = ang_to(yaw, atan2(vx, vz), mg(u, "turn") * dt) }
+    bind tur = ang_wrap(tyaw - yaw)
+    ms(u, "turret", ang_to(mg(u, "turret"), tur, 3.2 * dt))
+    if act && mg(u, "p.jump") > 0.5 && ground && !anchored {
+        bind vy = 0.0 - mg(u, "jumpv")
+        ms(u, "ground", 0.0)
+        bind ground = false
+        mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.6)
+    }
+    if !ground { bind vy = vy + 22.0 * dt }
+    bind nx = mg(u, "x") + vx * dt
+    bind nz = mg(u, "z") + vz * dt
+    bind ny = mg(u, "y") + vy * dt
+    bind po = mch_push_out(nx, ny, nz, mg(u, "rad") * 1.25)
+    if list_get(po, 2) > 0.5 { bind vx = vx * 0.3 bind vz = vz * 0.3 }
+    bind nx = list_get(po, 0) bind nz = list_get(po, 1)
+    bind fy = mch_floor_at(nx, nz, mg(u, "y"))
+    if ny >= fy && vy >= 0.0 {
+        if !ground { mch_sfx_at("land", nx, fy, nz, 0.5) }
+        bind ny = fy bind vy = 0.0
+        ms(u, "ground", 1.0)
+    } else if ny < fy - 0.05 { ms(u, "ground", 0.0) }
+    ms(u, "x", nx) ms(u, "y", ny) ms(u, "z", nz)
+    ms(u, "vx", vx) ms(u, "vy", vy) ms(u, "vz", vz)
+    ms(u, "yaw", yaw)
+    ms(u, "fyaw", yaw + mg(u, "turret"))
+    ms(u, "guard", 0.0)
+    # the skirt bobs on its air cushion
+    ms(u, "bob", sin(st_get("game_t", 0.0) * 3.0 + u) * 0.08 - 0.25)
+    mch_anim_state(u, dt, vx, vz, yaw)
+}
+# Zephyr's dash: a short teleport along the stick, stopping short of cover
+fn mch_blink(u, dx, dz) {
+    if mg(u, "charges") < 1.0 { return 0.0 }
+    ms(u, "charges", mg(u, "charges") - 1.0)
+    bind x = mg(u, "x") bind y = mg(u, "y") bind z = mg(u, "z")
+    bind dist = 9.0
+    bind t = mch_ray_block(x, y - 1.5, z, x + dx * dist, y - 1.5, z + dz * dist)
+    bind dist = dist * max(0.0, t - 0.08)
+    mch_fx_burst(x, y - 1.8, z, c_rgb(120.0, 230.0, 255.0), 10.0, 1.0)
+    bind po = mch_push_out(x + dx * dist, y, z + dz * dist, mg(u, "rad"))
+    ms(u, "x", list_get(po, 0)) ms(u, "z", list_get(po, 1))
+    ms(u, "blink_t", 0.08)
+    ms(u, "inv_t", max(mg(u, "inv_t"), 0.22))
+    ms(u, "dash_cd", 0.35)
+    ms(u, "vx", dx * 6.0) ms(u, "vz", dz * 6.0)
+    mch_fx_burst(mg(u, "x"), y - 1.8, mg(u, "z"), c_rgb(120.0, 230.0, 255.0), 10.0, 1.0)
+    mch_sfx_at("blink", x, y, z, 0.9)
+}
+# walk phase, lean and the like for the pose
+fn mch_anim_state(u, dt, vx, vz, yaw) {
+    bind v = sqrt(vx * vx + vz * vz)
+    bind fl = vx * sin(yaw) + vz * cos(yaw)
+    bind rl = vx * cos(yaw) - vz * sin(yaw)
+    bind sp = max(1.0, mg(u, "speed"))
+    bind amp = clampf(v / sp, 0.0, 1.0)
+    if mg(u, "ground") < 0.5 || mg(u, "dash_t") > 0.0 { bind amp = amp * 0.3 }
+    ms(u, "mvamp", mg(u, "mvamp") + (amp - mg(u, "mvamp")) * min(1.0, 10.0 * dt))
+    if v > 0.5 { ms(u, "mvdir", atan2(rl, fl)) }
+    ms(u, "ph", mg(u, "ph") + dt * (2.0 + v * 0.55) * sel(mg(u, "ground") > 0.5, 1.0, 0.2))
+    bind tf = clampf(fl / max(1.0, mg(u, "dashv")), 0.0 - 1.0, 1.0) * sel(mg(u, "dash_t") > 0.0, 1.6, 0.6)
+    bind tr = clampf(rl / max(1.0, mg(u, "dashv")), 0.0 - 1.0, 1.0) * sel(mg(u, "dash_t") > 0.0, 1.6, 0.6)
+    ms(u, "lean_f", mg(u, "lean_f") + (tf - mg(u, "lean_f")) * min(1.0, 8.0 * dt))
+    ms(u, "lean_r", mg(u, "lean_r") + (tr - mg(u, "lean_r")) * min(1.0, 8.0 * dt))
+    # aim angles toward the target point (relative to the body)
+    bind tp = mch_target_pt(u)
+    bind dx = list_get(tp, 0) - mg(u, "x")
+    bind dz = list_get(tp, 2) - mg(u, "z")
+    bind dy = list_get(tp, 1) - (mg(u, "y") - 2.0 * mg(u, "scale"))
+    bind hd = max(0.5, sqrt(dx * dx + dz * dz))
+    ms(u, "aim_p", clampf(atan2(dy, hd), 0.0 - 0.8, 0.8))
+    if mgs(u, "ctrl") != "hover" { ms(u, "aim_y", ang_wrap(atan2(dx, dz) - mg(u, "yaw"))) } else { ms(u, "aim_y", 0.0) }
+    # knocked down: the body tips over and lies there
+    bind tt = 0.0
+    if mg(u, "down_t") > 0.0 || mgs(u, "st") == "dead" { bind tt = 0.0 - 1.45 }
+    if mgs(u, "st") == "dead" && mgs(u, "ctrl") == "hover" { bind tt = 0.0 - 0.3 }
+    ms(u, "tilt", mg(u, "tilt") + (tt - mg(u, "tilt")) * min(1.0, 7.0 * dt))
+    ms(u, "roll", mg(u, "roll") * max(0.0, 1.0 - 4.0 * dt))
+    if mgs(u, "ctrl") != "hover" { ms(u, "bob", sel(mg(u, "land_t") > 0.0, 0.35, 0.0) + sel(mg(u, "ground") > 0.5, abs(sin(mg(u, "ph"))) * 0.06 * mg(u, "mvamp"), 0.0)) }
+}
+# mechs shove each other apart
+fn mch_separate() {
+    bind dx = mg(1.0, "x") - mg(0.0, "x")
+    bind dz = mg(1.0, "z") - mg(0.0, "z")
+    bind dy = abs(mg(1.0, "y") - mg(0.0, "y"))
+    bind d = sqrt(dx * dx + dz * dz)
+    bind r = mg(0.0, "rad") + mg(1.0, "rad")
+    if d < r && d > 0.001 && dy < 3.0 {
+        bind p = (r - d) * 0.5
+        ms(0.0, "x", mg(0.0, "x") - dx / d * p) ms(0.0, "z", mg(0.0, "z") - dz / d * p)
+        ms(1.0, "x", mg(1.0, "x") + dx / d * p) ms(1.0, "z", mg(1.0, "z") + dz / d * p)
+    }
+}
+
+# ── camera ────────────────────────────────────────────────────────────────────
+fn mch_shake(a) { st_set("mch_shake", max(st_get("mch_shake", 0.0), a)) }
+# spring a stored vector toward a goal (stiffness k, damping d)
+fn mch_spring(key, gx, gy, gz, k, d, dt) {
+    bind p = st_get(key, [])
+    if len(p) < 5.5 { st_set(key, [gx, gy, gz, 0.0, 0.0, 0.0]) return [gx, gy, gz] }
+    bind x = list_get(p, 0) bind y = list_get(p, 1) bind z = list_get(p, 2)
+    bind vx = list_get(p, 3) bind vy = list_get(p, 4) bind vz = list_get(p, 5)
+    bind steps = 2.0
+    bind h = dt / steps
+    bind i = 0.0
+    while i < steps {
+        bind vx = vx + ((gx - x) * k - vx * d) * h
+        bind vy = vy + ((gy - y) * k - vy * d) * h
+        bind vz = vz + ((gz - z) * k - vz * d) * h
+        bind x = x + vx * h bind y = y + vy * h bind z = z + vz * h
+        bind i = i + 1.0
+    }
+    st_set(key, [x, y, z, vx, vy, vz])
+    return [x, y, z]
+}
+fn mch_cam_snap() {
+    st_set("mcam_pos", [])
+    st_set("mcam_look", [])
+}
+fn mch_camera(dt) {
+    bind mode = st_get("mch_cam", "p0")
+    bind t = st_get("game_t", 0.0)
+    # the opening of a round: a slow sweep around both frames while the VS card is up
+    if mch_scr() == "fight" && st_get("mch_phase", "") == "intro" && st_get("mch_pt", 0.0) < 1.2 + st_get("mch_intro_off", 0.0) {
+        bind mode = "intro"
+    }
+    bind eye = [0.0, 0.0 - 6.0, 0.0 - 12.0]
+    bind look = [0.0, 0.0 - 2.0, 0.0]
+    if mode == "intro" {
+        bind mx = (mg(0.0, "x") + mg(1.0, "x")) * 0.5
+        bind mz = (mg(0.0, "z") + mg(1.0, "z")) * 0.5
+        bind a = st_get("mch_pt", 0.0) * 0.35 + 0.6
+        bind d = 16.0 + mch_dist(0.0, 1.0) * 0.45
+        bind ex = mx + sin(a) * d
+        bind ez = mz + cos(a) * d
+        bind bt = mch_ray_block(mx, 0.0 - 3.0, mz, ex, 0.0 - 4.5, ez)
+        if bt < 1.0 {
+            bind ex = mx + (ex - mx) * max(0.2, bt - 0.05)
+            bind ez = mz + (ez - mz) * max(0.2, bt - 0.05)
+        }
+        bind eye = [ex, 0.0 - 4.5, ez]
+        bind look = [mx, 0.0 - 2.4, mz]
+    } else if mode == "duel" {
+        # both pilots share a screen: look across the line between them
+        bind mx = (mg(0.0, "x") + mg(1.0, "x")) * 0.5
+        bind mz = (mg(0.0, "z") + mg(1.0, "z")) * 0.5
+        bind my = (mg(0.0, "y") + mg(1.0, "y")) * 0.5 - 2.0
+        bind dx = mg(1.0, "x") - mg(0.0, "x")
+        bind dz = mg(1.0, "z") - mg(0.0, "z")
+        bind d = max(0.5, sqrt(dx * dx + dz * dz))
+        bind nx = 0.0 - dz / d
+        bind nz = dx / d
+        # stay on the side the camera is already on
+        bind cp = st_get("mcam_pos", [])
+        if len(cp) > 2.5 { if (list_get(cp, 0) - mx) * nx + (list_get(cp, 2) - mz) * nz < 0.0 { bind nx = 0.0 - nx bind nz = 0.0 - nz } }
+        bind back = 10.0 + d * 0.62
+        bind eye = [mx + nx * back, my - 3.5 - d * 0.16, mz + nz * back]
+        bind look = [mx, my, mz]
+    } else if mch_scr() == "title" {
+        bind ui = st_get("mch_ui", "press")
+        if ui == "select" || ui == "stage" {
+            # the frames you are picking face the camera
+            bind eye = [0.0, 0.0 - 3.3, 0.0 - 10.5]
+            bind look = [0.0, 0.0 - 2.3, 0.0]
+            if st_get("mch_mode", "") != "versus" || (st_get("mch_rival_pick", 0.0) < 0.5 && st_get("mch_sel_dev1", "") == "" && st_get("mch_pick1", "") == "") {
+                bind eye = [0.0, 0.0 - 3.0, 0.0 - 8.0]
+            }
+        } else {
+            # the hangar: a slow drift along the lineup
+            bind eye = [sin(t * 0.12) * 7.0, 0.0 - 5.0 + sin(t * 0.2) * 0.6, 0.0 - 14.0]
+            bind look = [sin(t * 0.12) * 3.0, 0.0 - 3.0, 6.0]
+        }
+    } else {
+        bind u = sel(mode == "p1", 1.0, 0.0)
+        bind f = mfoe(u)
+        bind sc = mg(u, "scale")
+        bind px = mg(u, "x") bind py = mg(u, "y") - 2.4 * sc bind pz = mg(u, "z")
+        bind fx = mg(f, "x") bind fy = mg(f, "y") - 2.0 * mg(f, "scale") bind fz = mg(f, "z")
+        bind yaw = atan2(fx - px, fz - pz)
+        if mgs(u, "ctrl") == "drive" {
+            # the wolf's camera rides behind its heading, leaning toward the lock
+            bind yaw = mg(u, "yaw") + ang_wrap(yaw - mg(u, "yaw")) * 0.25
+        }
+        bind cy = st_get("mcam_yaw", yaw)
+        bind cy = cy + ang_wrap(yaw - cy) * min(1.0, 6.0 * dt)
+        st_set("mcam_yaw", cy)
+        # framed to the model: taller frames get a higher, further camera
+        bind tall = max(2.2, 0.0 - st_get(mm_k(mgs(u, "id"), "top"), 0.0 - 3.2)) * sc
+        bind dist = 5.0 + tall * 1.25
+        bind hgt = 0.6 + tall * 0.55
+        bind side = 0.0
+        if mg(u, "scope") > 0.5 { bind dist = 4.0 bind hgt = 0.9 bind side = 1.0 }
+        if mgs(u, "st") == "dead" || mgs(u, "st") == "win" { bind dist = dist + 3.0 }
+        bind ex = px - sin(cy) * dist + cos(cy) * side
+        bind ez = pz - cos(cy) * dist - sin(cy) * side
+        bind ey = py - hgt
+        # look at a point between the pilot's head and the lock
+        bind lt = 0.62
+        if mg(u, "scope") > 0.5 { bind lt = 0.95 }
+        bind look = [px + (fx - px) * lt * 0.35, py + (fy - py) * lt * 0.5 - 0.6, pz + (fz - pz) * lt * 0.35]
+        if mg(u, "scope") > 0.5 { bind look = [fx, fy, fz] }
+        # cover between the pilot and the camera pulls it in
+        bind bt = mch_ray_block(px, py, pz, ex, ey, ez)
+        if bt < 1.0 {
+            bind k = max(0.15, bt - 0.08)
+            bind ex = px + (ex - px) * k bind ey = py + (ey - py) * k bind ez = pz + (ez - pz) * k
+        }
+        bind eye = [ex, min(ey, 0.0 - 0.6), ez]
+    }
+    bind sp = mch_spring("mcam_pos", list_get(eye, 0), list_get(eye, 1), list_get(eye, 2), 46.0, 11.0, dt)
+    # the spring may swing the camera into cover: hold it on the near side
+    if mode != "duel" && mch_scr() == "fight" {
+        bind u = sel(mode == "p1", 1.0, 0.0)
+        bind px = mg(u, "x") bind py = mg(u, "y") - 2.2 * mg(u, "scale") bind pz = mg(u, "z")
+        bind bt = mch_ray_block(px, py, pz, list_get(sp, 0), list_get(sp, 1), list_get(sp, 2))
+        if bt < 1.0 {
+            bind k = max(0.12, bt - 0.06)
+            bind sp = [px + (list_get(sp, 0) - px) * k, py + (list_get(sp, 1) - py) * k - 0.4, pz + (list_get(sp, 2) - pz) * k]
+            st_set("mcam_pos", [list_get(sp, 0), list_get(sp, 1), list_get(sp, 2), 0.0, 0.0, 0.0])
+        }
+    }
+    bind sl = mch_spring("mcam_look", list_get(look, 0), list_get(look, 1), list_get(look, 2), 60.0, 13.0, dt)
+    bind sh = st_get("mch_shake", 0.0)
+    st_set("mch_shake", max(0.0, sh - dt * 1.4))
+    bind jx = (rnd() - 0.5) * sh * 1.2
+    bind jy = (rnd() - 0.5) * sh * 1.2
+    cam_look_at(list_get(sp, 0) + jx, list_get(sp, 1) + jy, list_get(sp, 2), list_get(sl, 0), list_get(sl, 1), list_get(sl, 2), 2.0)
+}

@@ -1,0 +1,10 @@
+lingdev-scene|v=1
+scene|name=Title|kind=2d|bg=16773366|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=10|camy=-2|camz=0|camyaw=0|campitch=0.15|camzd=22|hud=|next=|music=assets/music/title.wav|grav=9|floor=0|ex=bg3d%3Dscenes/page1.lscene;bgspin%3D0.02;bgzd%3D2|nextid=9
+node|id=1|kind=panel|name=Card|par=0|px=0|py=70|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16775922|src=|vis=1|lock=0|tag=|scr=|a=0.9|b=0|c=0|d=0|txt=|ex=|w=760|h=210|anc=tc
+node|id=2|kind=label|name=Moko's|par=0|px=0|py=90|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15756960|src=|vis=1|lock=0|tag=|scr=|a=40|b=0|c=0|d=0|txt=Moko's|ex=|w=1280|h=48|anc=tc
+node|id=3|kind=label|name=Picture Book|par=0|px=0|py=140|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7225434|src=|vis=1|lock=0|tag=|scr=|a=74|b=0|c=0|d=0|txt=Picture Book|ex=|w=1280|h=82|anc=tc
+node|id=4|kind=label|name=a kawaii storybook|par=0|px=0|py=236|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=11171990|src=|vis=1|lock=0|tag=|scr=|a=16|b=0|c=0|d=0|txt=a kawaii storybook platformer made with LingDev|ex=|w=1280|h=24|anc=tc
+node|id=5|kind=panel|name=Card|par=0|px=0|py=-70|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16775922|src=|vis=1|lock=0|tag=|scr=|a=0.9|b=0|c=0|d=0|txt=|ex=|w=460|h=230|anc=bc
+node|id=6|kind=button|name=OPEN THE BOOK|par=0|px=0|py=-236|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7225434|src=|vis=1|lock=0|tag=|scr=goto:scenes/pages.lscene|a=20|b=0|c=0|d=0|txt=OPEN THE BOOK|ex=style%3Dtext;hi%3D15751830|w=360|h=44|anc=bc
+node|id=7|kind=button|name=QUIT|par=0|px=0|py=-182|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=11171990|src=|vis=1|lock=0|tag=|scr=quit|a=20|b=0|c=0|d=0|txt=QUIT|ex=style%3Dtext;hi%3D15751830|w=360|h=44|anc=bc
+node|id=8|kind=label|name=A D / arrows move |par=0|px=0|py=-118|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=11171990|src=|vis=1|lock=0|tag=|scr=|a=13|b=0|c=0|d=0|txt=A D / arrows move   SPACE jump (hold to flutter)   S pound   J lick   K throw egg|ex=|w=1280|h=21|anc=bc

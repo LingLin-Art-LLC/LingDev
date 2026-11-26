@@ -1,0 +1,19 @@
+# LingDev project
+name=MokoStory
+title=Moko's Picture Book
+version=0.1.0
+author=LingDev demo
+start=scenes/title.lscene
+window=1280x720
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/page1.lscene
+scene=scenes/page2.lscene
+scene=scenes/page3.lscene
+scene=scenes/page4.lscene
+scene=scenes/title.lscene
+scene=scenes/pages.lscene
+scene=scenes/cleared.lscene

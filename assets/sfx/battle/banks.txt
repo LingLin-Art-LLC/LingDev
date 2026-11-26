@@ -1,0 +1,6 @@
+kill_=7
+critical_damage_=9
+gameover_=7
+win_=11
+levelup_=15
+boss_=20

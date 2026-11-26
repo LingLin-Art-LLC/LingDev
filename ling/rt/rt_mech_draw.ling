@@ -1,0 +1,291 @@
+# rt_mech_draw.ling - LingMecha drawing in the world: frames (rt_mech_model.ling), decoys, projectiles, beams,
+# shields, particles, and the sky behind it all.
+# Scene ex: sky=<top r,g,b>;<horizon r,g,b>   sun=<r,g,b>   planet=<r,g,b> (a big moon in the sky), stars=0/1
+
+fn mch_tex(path) {
+    bind key = "mtx." + path
+    bind h = st_get(key, 0.0 - 2.0)
+    if h > 0.0 - 1.5 { return h }
+    bind h = 0.0 - 1.0
+    if file_exists(game_path(path)) { bind h = plat_tex_load(game_path(path), 512.0) }
+    st_set(key, h)
+    return h
+}
+fn mch_fx_tex(name) { return mch_tex("assets/images/fx/" + name + ".png") }
+# a camera-facing card along a segment (beams, tracers)
+fn mch_seg_card(tex, gx, gy, gz, tx, ty, tz, width, tint, alpha, blend) {
+    bind ax = tx - gx bind ay = ty - gy bind az = tz - gz
+    bind ln = sqrt(ax * ax + ay * ay + az * az)
+    if ln < 0.01 { return 0.0 }
+    bind f = cam_forward()
+    bind cx = ay * list_get(f, 2) - az * list_get(f, 1)
+    bind cy = az * list_get(f, 0) - ax * list_get(f, 2)
+    bind cz = ax * list_get(f, 1) - ay * list_get(f, 0)
+    bind cl = sqrt(cx * cx + cy * cy + cz * cz)
+    if cl < 0.0001 {
+        bind r = cam_right()
+        bind cx = list_get(r, 0) bind cy = 0.0 bind cz = list_get(r, 2) bind cl = 1.0
+    }
+    bind hw = width * 0.5
+    plat_tm_quad(tex, (gx + tx) * 0.5, (gy + ty) * 0.5, (gz + tz) * 0.5, cx / cl * hw, cy / cl * hw, cz / cl * hw, (gx - tx) * 0.5, (gy - ty) * 0.5, (gz - tz) * 0.5, tint, alpha, blend, 0.0 - 0.03)
+    return 1.0
+}
+
+# ── the world hook (rt_draw.ling calls it inside the native pass) ─────────────
+fn mch_world_native() {
+    if !mch_on() { return 0.0 }
+    bind t = st_get("game_t", 0.0)
+    if mch_scr() == "title" { mch_ui_world(t) return 0.0 }
+    bind u = 0.0
+    while u < 2.0 {
+        mch_draw_mech(u, t)
+        if mg(u, "decoy_t") > 0.0 { mch_draw_decoy(u, t) }
+        if mg(u, "wall_on") > 0.5 { mch_draw_wall(u, t) }
+        if mgs(u, "ctrl") == "bits" && mg(u, "bits_mode") > 2.5 { mch_draw_bitshield(u, t) }
+        if mg(u, "scope") > 0.5 { mch_draw_scope_line(u) }
+        if mg(u, "guard") > 0.5 { mch_draw_guard(u, t) }
+        bind u = u + 1.0
+    }
+    mch_draw_projs(t)
+    mch_draw_beams(t)
+    mch_draw_fx()
+}
+fn mch_draw_decoy(u, t) {
+    # the hologram: the same frame, flickering, standing where you were
+    if floor(t * 20.0) % 4.0 < 0.5 { return 0.0 }
+    bind id = mgs(u, "id")
+    mq_clear(u + 20.0, id)
+    mch_rig(u + 20.0, id, mg(u, "dx"), 0.0, mg(u, "dz"), mg(u, "dyaw") + sin(t * 2.0) * 0.1, 0.0, 0.0, mg(u, "scale"), true, [])
+    plat_tm_billboard(0.0 - 1.0, mg(u, "dx"), 0.0 - 1.8, mg(u, "dz"), 3.0, 0.0, c_rgb(120.0, 230.0, 255.0), 0.35, 1.0)
+}
+fn mch_draw_wall(u, t) {
+    bind yaw = mg(u, "yaw")
+    bind x = mg(u, "x") + sin(yaw) * 2.0
+    bind z = mg(u, "z") + cos(yaw) * 2.0
+    bind y = mg(u, "y") - 2.0
+    bind a = 0.45 + sin(t * 12.0) * 0.1
+    plat_tm_quad(mch_fx_tex("shield"), x, y, z, cos(yaw) * 2.4, 0.0, 0.0 - sin(yaw) * 2.4, 0.0, 2.4, 0.0, c_rgb(255.0, 120.0, 30.0), a, 1.0, 0.0 - 0.05)
+}
+fn mch_draw_guard(u, t) {
+    bind yaw = mg(u, "yaw")
+    bind x = mg(u, "x") + sin(yaw) * 1.3
+    bind z = mg(u, "z") + cos(yaw) * 1.3
+    plat_tm_quad(mch_fx_tex("shield"), x, mg(u, "y") - 2.0, z, cos(yaw) * 1.6, 0.0, 0.0 - sin(yaw) * 1.6, 0.0, 1.8, 0.0, c_rgb(140.0, 210.0, 255.0), 0.35, 1.0, 0.0 - 0.05)
+}
+fn mch_draw_bitshield(u, t) {
+    plat_tm_billboard(mch_fx_tex("ring"), mg(u, "x"), mg(u, "y") - 2.0, mg(u, "z"), 5.0, t, c_rgb(140.0, 255.0, 255.0), 0.25, 1.0)
+}
+fn mch_draw_scope_line(u) {
+    bind p = mch_muzzle(u, "R")
+    bind tp = mch_target_pt(u)
+    bind k = clampf(mg(u, "charge_r") / 1.4, 0.0, 1.0)
+    mch_seg_card(mch_fx_tex("beam"), list_get(p, 0), list_get(p, 1), list_get(p, 2), list_get(tp, 0), list_get(tp, 1), list_get(tp, 2), 0.05 + k * 0.08, c_rgb(255.0, 80.0, 80.0), 0.4 + k * 0.4, 1.0)
+}
+fn mch_draw_projs(t) {
+    bind ids = st_get("mpj", [])
+    bind k = 0.0
+    while k < len(ids) {
+        bind i = list_get(ids, k)
+        bind x = pg(i, "x") bind y = pg(i, "y") bind z = pg(i, "z")
+        bind sz = pg(i, "size")
+        bind col = pg(i, "col")
+        bind kind = pgs(i, "kind")
+        if kind == "shot" {
+            bind vx = pg(i, "vx") bind vy = pg(i, "vy") bind vz = pg(i, "vz")
+            bind vl = max(0.01, sqrt(vx * vx + vy * vy + vz * vz))
+            bind ln = min(3.0, vl * 0.035)
+            mch_seg_card(mch_fx_tex("beam"), x - vx / vl * ln, y - vy / vl * ln, z - vz / vl * ln, x, y, z, sz * 1.4, col, 0.95, 1.0)
+            plat_tm_billboard(0.0 - 1.0, x, y, z, sz * 2.2, 0.0, col, 0.8, 1.0)
+            plat_tm_billboard(0.0 - 1.0, x, y, z, sz * 1.0, 0.0, c_rgb(255.0, 255.0, 255.0), 0.9, 1.0)
+        } else if kind == "bomb" || kind == "arc" {
+            plat_color(col)
+            plat_shape("sphere", x, y, z, sz * 0.55, sz * 0.55, sz * 0.55, 0.0, t * 3.0, 0.0, 0.0)
+            plat_tm_billboard(0.0 - 1.0, x, y, z, sz * 2.4 + sin(t * 20.0) * 0.2, 0.0, col, 0.6, 1.0)
+            if rnd() < 0.5 { mch_fx_add(1.0, x, y, z, sz * 0.6, 0.5, c_rgb(160.0, 150.0, 150.0)) }
+        } else if kind == "torp" {
+            bind yaw = atan2(pg(i, "vx"), pg(i, "vz"))
+            plat_color(col)
+            plat_shape("capsule", x, y, z, sz * 0.35, sz * 0.35, sz * 0.9, 1.5708, yaw, 0.0, 0.0)
+            plat_tm_billboard(0.0 - 1.0, x - sin(yaw) * sz, y, z - cos(yaw) * sz, sz * 1.3, 0.0, c_rgb(120.0, 220.0, 255.0), 0.8, 1.0)
+        } else if kind == "mine" {
+            plat_color(col)
+            plat_shape("cylinder", x, y, z, sz * 0.7, 0.12, sz * 0.7, 0.0, 0.0, 0.0, 0.0)
+            if floor(t * 4.0 + i) % 2.0 < 0.5 { plat_tm_billboard(0.0 - 1.0, x, y - 0.25, z, 0.6, 0.0, c_rgb(255.0, 60.0, 60.0), 0.9, 1.0) }
+        } else if kind == "flame" {
+            bind f = clampf(pg(i, "t") / max(0.01, pg(i, "life")), 0.0, 1.0)
+            plat_tm_billboard(mch_fx_tex("puff"), x, y, z, sz * 2.2, t * 3.0 + i, c_mix(c_rgb(255.0, 230.0, 120.0), c_rgb(255.0, 60.0, 20.0), f), 0.85 - f * 0.6, 1.0)
+        } else if kind == "ring" {
+            bind r = pg(i, "r")
+            bind n = 6.0
+            bind a0 = t * 7.0
+            bind j = 0.0
+            while j < n {
+                bind a = a0 + j * 6.283 / n
+                plat_tm_billboard(mch_fx_tex("slash"), x + sin(a) * r, y, z + cos(a) * r, 1.4, a, c_rgb(255.0, 130.0, 200.0), 0.95, 1.0)
+                bind j = j + 1.0
+            }
+            plat_tm_quad(mch_fx_tex("ring"), x, y, z, r, 0.0, 0.0, 0.0, 0.0, r, c_rgb(255.0, 150.0, 210.0), 0.5, 1.0, 0.0)
+        } else if kind == "wave" {
+            bind r = pg(i, "r")
+            bind f = clampf(pg(i, "t") / max(0.01, pg(i, "life")), 0.0, 1.0)
+            plat_tm_quad(mch_fx_tex("ring"), x, y, z, r, 0.0, 0.0, 0.0, 0.0, r, c_rgb(255.0, 150.0, 40.0), 1.0 - f, 1.0, 0.0)
+            if rnd() < 0.7 {
+                bind a = rnd() * 6.283
+                mch_fx_add(4.0, x + sin(a) * r, y - 0.3, z + cos(a) * r, 0.9, 0.4, c_rgb(255.0, 120.0, 30.0))
+            }
+        } else if kind == "fist" {
+            # the rocket fist: Magmajor's own fist part, flying
+            bind ow = pg(i, "ow")
+            bind id = mgs(ow, "id")
+            bind h = st_get(mm_k(id, "fist_r.h"), 0.0 - 1.0)
+            bind yaw = atan2(pg(i, "vx"), pg(i, "vz"))
+            if pg(i, "st") > 0.5 { bind yaw = yaw + 3.14159 }
+            if h >= 0.0 {
+                bind sc = mg(ow, "scale")
+                bind m = m3_eul(0.0, yaw, t * 8.0)
+                plat_bake_draw(h, x, y + 0.2 * sc, z, list_get(m, 0), list_get(m, 1), list_get(m, 2), list_get(m, 3), list_get(m, 4), list_get(m, 5), sc)
+            }
+            plat_tm_billboard(0.0 - 1.0, x - sin(yaw) * 0.8, y, z - cos(yaw) * 0.8, 1.2, 0.0, c_rgb(255.0, 170.0, 60.0), 0.9, 1.0)
+            if rnd() < 0.6 { mch_fx_add(1.0, x - sin(yaw), y, z - cos(yaw), 0.6, 0.5, c_rgb(130.0, 120.0, 120.0)) }
+        }
+        bind k = k + 1.0
+    }
+}
+fn mch_draw_beams(t) {
+    bind bms = st_get("mbm", [])
+    bind k = 0.0
+    while k < len(bms) {
+        bind b = list_get(bms, k)
+        bind f = 1.0 - list_get(b, 8) / max(0.01, list_get(b, 9))
+        bind w = list_get(b, 7)
+        mch_seg_card(mch_fx_tex("beam"), list_get(b, 0), list_get(b, 1), list_get(b, 2), list_get(b, 3), list_get(b, 4), list_get(b, 5), w * 2.4 * f, list_get(b, 6), f, 1.0)
+        mch_seg_card(mch_fx_tex("beam"), list_get(b, 0), list_get(b, 1), list_get(b, 2), list_get(b, 3), list_get(b, 4), list_get(b, 5), w * 0.8 * f, c_rgb(255.0, 255.0, 255.0), f, 1.0)
+        bind k = k + 1.0
+    }
+    # swept beams (drawn while they are fresh)
+    bind u = 0.0
+    while u < 2.0 {
+        if st_get("game_t", 0.0) - st_get("msw_draw_t." + num_str(u), 0.0 - 9.0) < 0.06 {
+            bind b = st_get("msw_draw." + num_str(u), [])
+            if len(b) > 8.5 {
+                bind kind = list_get(b, 7)
+                bind w = list_get(b, 6)
+                bind col = sel(kind == "rainbeam", c_hsv_m(t * 1.5), sel(kind == "lunarray", c_rgb(200.0, 170.0, 255.0), mch_mcol(mgs(u, "id"))))
+                bind wob = 1.0 + sin(t * 40.0) * 0.15
+                mch_seg_card(mch_fx_tex("beam"), list_get(b, 0), list_get(b, 1), list_get(b, 2), list_get(b, 3), list_get(b, 4), list_get(b, 5), w * 2.6 * wob, col, 0.9, 1.0)
+                mch_seg_card(mch_fx_tex("beam"), list_get(b, 0), list_get(b, 1), list_get(b, 2), list_get(b, 3), list_get(b, 4), list_get(b, 5), w * 0.9, c_rgb(255.0, 255.0, 255.0), 1.0, 1.0)
+                plat_tm_billboard(0.0 - 1.0, list_get(b, 0), list_get(b, 1), list_get(b, 2), w * 3.0, 0.0, col, 0.9, 1.0)
+                plat_tm_billboard(0.0 - 1.0, list_get(b, 3), list_get(b, 4), list_get(b, 5), w * 3.6 * wob, 0.0, col, 0.8, 1.0)
+            }
+        }
+        # charging glow
+        if mg(u, "fire_c") > 0.0 && mch_alive(u) {
+            bind p = mch_muzzle(u, "C")
+            plat_tm_billboard(0.0 - 1.0, list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.2 + sin(t * 30.0) * 0.3, 0.0, mch_mcol(mgs(u, "id")), 0.9, 1.0)
+        }
+        # lance / rail charge glow
+        bind ch = max(mg(u, "charge_r"), mg(u, "charge_l"))
+        if ch > 0.1 {
+            bind p = mch_muzzle(u, "R")
+            plat_tm_billboard(0.0 - 1.0, list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.4 + ch * 1.2, t * 5.0, c_rgb(255.0, 255.0, 255.0), 0.5 + ch * 0.3, 1.0)
+        }
+        bind u = u + 1.0
+    }
+}
+fn mch_draw_fx() {
+    bind kinds = st_get("mfx_kind", []) bind xs = st_get("mfx_x", []) bind ys = st_get("mfx_y", []) bind zs = st_get("mfx_z", [])
+    bind ts = st_get("mfx_t", []) bind ls = st_get("mfx_life", []) bind ss = st_get("mfx_size", []) bind cs = st_get("mfx_col", [])
+    bind k = 0.0
+    while k < len(xs) {
+        bind kind = list_get(kinds, k)
+        bind f = 1.0 - list_get(ts, k) / max(0.01, list_get(ls, k))
+        bind x = list_get(xs, k) bind y = list_get(ys, k) bind z = list_get(zs, k)
+        bind sz = list_get(ss, k) bind col = list_get(cs, k)
+        if kind == 0.0 { plat_tm_billboard(0.0 - 1.0, x, y, z, sz * (0.6 + (1.0 - f) * 0.8), 0.0, col, f, 1.0) }
+        if kind == 1.0 { plat_tm_billboard(mch_fx_tex("puff"), x, y, z, sz * (1.0 + (1.0 - f) * 1.8), k, col, f * 0.5, 0.0) }
+        if kind == 2.0 {
+            bind r = sz * (0.3 + (1.0 - f) * 1.6)
+            plat_tm_quad(mch_fx_tex("ring"), x, y, z, r, 0.0, 0.0, 0.0, 0.0, r, col, f * 0.9, 1.0, 0.0)
+        }
+        if kind == 3.0 { plat_tm_billboard(0.0 - 1.0, x, y, z, sz * (0.5 + f * 0.6), 0.0, col, f, 1.0) }
+        if kind == 4.0 { plat_tm_billboard(mch_fx_tex("puff"), x, y, z, sz * (1.0 + (1.0 - f) * 1.2), k * 0.7, c_mix(c_rgb(255.0, 240.0, 180.0), col, 1.0 - f), f, 1.0) }
+        bind k = k + 1.0
+    }
+}
+
+# ── the sky: a gradient, a sun, a big moon and stars that turn with the camera ─
+fn mch_backdrop(x, y, w, h) {
+    if !mch_on() { return 0.0 }
+    bind sky = str_split(sc_ex("sky", "255,170,120;255,220,170"), ";")
+    bind top = mch_col(list_get(sky, 0))
+    bind hor = mch_col(list_get(sky, min(1.0, len(sky) - 1.0)))
+    bind yaw = st_get("cam_yaw", 0.0)
+    bind pitch = st_get("cam_pitch", 0.2)
+    # the horizon line: looking down lifts it up the screen (focal length = the view height)
+    bind hy = y + h * 0.5 - h * sin(pitch) / max(0.2, cos(pitch))
+    bind n = 24.0
+    bind i = 0.0
+    while i < n {
+        bind k = i / (n - 1.0)
+        bind yy = y + (hy - y) * k
+        g_rect(x, yy, w, (hy - y) / n + 2.0, c_mix(top, hor, k * k))
+        bind i = i + 1.0
+    }
+    g_rect(x, hy, w, max(0.0, y + h - hy), hor)
+    bind t = st_get("game_t", 0.0)
+    # stars
+    if sc_ex("stars", "1") == "1" {
+        bind i = 0.0
+        while i < 70.0 {
+            bind sx = ((i * 137.508 + yaw * 300.0) % (w * 1.0))
+            bind sx = x + sel(sx < 0.0, sx + w, sx)
+            bind sy = y + ((i * 71.3) % max(1.0, (hy - y) * 0.75))
+            bind tw = 0.5 + sin(t * 2.0 + i) * 0.5
+            g_rect_a(sx, sy, 2.0, 2.0, c_rgb(255.0, 255.0, 255.0), 0.25 + tw * 0.35 * (1.0 - (sy - y) / max(1.0, hy - y)))
+            bind i = i + 1.0
+        }
+    }
+    # the sun and a ringed moon, fixed in the world (they slide as you turn)
+    bind fov = 1.1
+    bind sa = ang_wrap(to_number(sc_ex("sunyaw", "0.9")) - yaw)
+    if abs(sa) < 1.4 {
+        bind sx = x + w * 0.5 + sa / fov * w * 0.5
+        bind sy = hy - h * 0.32
+        bind sc = mch_col(sc_ex("sun", "255,240,200"))
+        g_disc_a(sx, sy, h * 0.13, sc, 0.12)
+        g_disc_a(sx, sy, h * 0.08, sc, 0.25)
+        g_disc(sx, sy, h * 0.045, c_mix(sc, c_rgb(255.0, 255.0, 255.0), 0.6))
+    }
+    bind pl = sc_ex("planet", "")
+    if pl != "" {
+        bind pa = ang_wrap(to_number(sc_ex("planetyaw", "-0.8")) - yaw)
+        if abs(pa) < 1.6 {
+            bind px = x + w * 0.5 + pa / fov * w * 0.5
+            bind py = hy - h * 0.42
+            bind pc = mch_col(pl)
+            bind r = h * 0.17
+            g_disc(px, py, r, pc)
+            g_disc_a(px - r * 0.25, py - r * 0.25, r * 0.8, c_mix(pc, c_rgb(255.0, 255.0, 255.0), 0.4), 0.35)
+            bind j = 0.0
+            while j < 40.0 {
+                bind a = j / 40.0 * 6.283
+                bind rx = px + cos(a) * r * 1.8
+                bind ry = py + sin(a) * r * 0.32
+                if sin(a) > 0.0 - 0.2 || abs(cos(a)) > 0.55 { g_rect_a(rx - 2.0, ry - 1.0, 4.0, 2.0, c_mix(pc, c_rgb(255.0, 240.0, 220.0), 0.5), 0.8) }
+                bind j = j + 1.0
+            }
+        }
+    }
+    # far mountains: a jagged silhouette band on the horizon
+    bind mc = c_mix(hor, c_rgb(40.0, 20.0, 30.0), 0.45)
+    bind seg = 48.0
+    bind i = 0.0
+    while i < seg {
+        bind a0 = i / seg * 6.283
+        bind hgt = (0.5 + 0.5 * sin(a0 * 3.0 + 1.3) * cos(a0 * 5.0)) * h * 0.06 + h * 0.015
+        bind sx = x + w * 0.5 + ang_wrap(a0 - yaw) / fov * w * 0.5
+        if sx > x - w * 0.2 && sx < x + w * 1.2 { g_rect(sx, hy - hgt, w / seg * 3.2 + 2.0, hgt + 1.0, mc) }
+        bind i = i + 1.0
+    }
+    return 1.0
+}

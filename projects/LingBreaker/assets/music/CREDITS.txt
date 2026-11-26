@@ -1,0 +1,8 @@
+Ling Breaker music: original tracks by Ling Lin (taellinglin), from the author's own masters.
+
+title   Main_Menu
+stage1  Pepper
+stage2  Progress_Instrumental
+stage3  KooKooClock
+stage4  Battle
+stage5  ChipTuneTwo

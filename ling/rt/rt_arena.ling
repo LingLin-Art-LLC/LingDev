@@ -1,0 +1,557 @@
+# rt_arena.ling - "arena" mode: LingArena, Ghubli Warriors (Rainbo DMT Studio). A 3-D action brawler with
+# prism sprites (characters rendered from five angles and crossfaded as the camera orbits), weapons mounted on a
+# rig and collided with shields and bodies, Street-Fighter / Smash style versus rounds, and a field of monsters
+# where a Vagrant levels up and changes job (Job Path).
+#
+# Files: rt_arena_data (tables, input, sound, profile)  rt_arena_world (units, physics, camera)
+#        rt_arena_combat (controls, combos, weapon rig, specials)  rt_arena_hit (collisions, damage, projectiles, fx)
+#        rt_arena_ai (CPU fighters, monsters)  rt_arena_ui (menus)  rt_arena_draw (prism sprites, weapons, HUD)
+# A scene with ex mode=arena and screen=title | fight | field | movie:
+#   title  the menus (title, character select, stage select, options)
+#   fight  a versus stage: ring=<radius> killy=<depth>; spawn nodes P1 / P2
+#   field  the Job Path map: mon nodes (monster camps), npc nodes (role=job / gate / save), spawn P1
+#   movie  movie=<name> then=<scene>
+
+fn arn_skip_tag(tag) { return arn_on() && l_has(["spawn", "mon", "npc", "player"], tag) }
+fn arn_covers_view() { return arn_on() && (arn_scr() == "title" || arn_scr() == "movie" || st_get("arn_ov", "") == "vs") }
+
+# ── enter / leave ────────────────────────────────────────────────────────────
+fn arn_enter() {
+    st_set("arn_on", 1.0)
+    arn_tbl_load_all()
+    arn_profile_load()
+    st_set("arn_scr", sc_ex("screen", "title"))
+    st_set("arn_ov", "")
+    st_set("arn_fade", 1.0)
+    st_set("arn_fade_to", "")
+    st_set("arn_freeze", 0.0)
+    st_set("arn_un", 2.0)
+    st_set("arn_backdrop", rpg_image(sc_ex("backdrop", "")))
+    if sc_ex("backdrop", "") == "" { st_set("arn_backdrop", 0.0 - 1.0) }
+    st_set("rpg_music_vol", arn_prof("music", 0.7))
+    arn_proj_clear()
+    arn_world_collect()
+    bind s = arn_scr()
+    if s == "movie" {
+        rpg_movie_start(sc_ex("movie", "intro"), "")
+        st_set("arn_movie_then", sc_ex("then", "scenes/title.lscene"))
+        if sc_ex("bgm", "") != "" { arn_music(sc_ex("bgm", "")) }
+        return 0.0
+    }
+    if s == "title" { arn_ui_enter() }
+    if s == "fight" { arn_fight_begin() }
+    if s == "field" { arn_field_begin() }
+    if sc_ex("bgm", "") != "" { arn_music(sc_ex("bgm", "")) }
+    # testing: --arena "actions" (see arn_test_do) once after the first scene loads
+    bind args = plat_args()
+    bind ai = l_index(args, "--arena")
+    if ai >= 0.0 && ai + 1.0 < len(args) && st_get("arn_test_done", 0.0) < 0.5 {
+        st_set("arn_test_done", 1.0)
+        arn_test_do(list_get(args, ai + 1.0))
+    }
+    return 0.0
+}
+fn arn_exit() {
+    if st_get("arn_on", 0.0) < 0.5 { return 0.0 }
+    st_set("arn_on", 0.0)
+    st_set("rmv_on", 0.0)
+    return 0.0
+}
+fn arn_goto(scene) {
+    if st_get("arn_fade_to", "") != "" { return 0.0 }
+    st_set("arn_fade_to", scene)
+}
+
+# ── per frame ────────────────────────────────────────────────────────────────
+fn arn_update(dt) {
+    bind dt = min(dt, 0.05)
+    rpg_music_tick()
+    arn_rumble_tick(dt)
+    # test driver: confirm every 0.4 s
+    st_set("arn_auto_fire", 0.0)
+    if st_get("arn_auto", 0.0) > 0.5 {
+        st_set("arn_auto_t", st_get("arn_auto_t", 0.0) + dt)
+        if st_get("arn_auto_t", 0.0) > 0.4 { st_set("arn_auto_t", 0.0)  st_set("arn_auto_fire", 1.0) }
+    }
+    if st_get("arn_fade_to", "") != "" {
+        st_set("arn_fade", min(1.0, st_get("arn_fade", 0.0) + dt * 3.0))
+        if st_get("arn_fade", 0.0) >= 1.0 {
+            bind to = st_get("arn_fade_to", "")
+            st_set("arn_fade_to", "")
+            game_goto(to)
+        }
+        return 0.0
+    }
+    st_set("arn_fade", max(0.0, st_get("arn_fade", 0.0) - dt * 2.5))
+    st_set("arn_banner_t", st_get("arn_banner_t", 0.0) + dt)
+    st_set("arn_toast_t", st_get("arn_toast_t", 0.0) + dt)
+    bind s = arn_scr()
+    if s == "movie" {
+        rpg_movie_update(dt)
+        if st_get("rmv_on", 0.0) < 0.5 || arn_any("start") != "" { arn_goto(st_get("arn_movie_then", "scenes/title.lscene")) }
+        return 0.0
+    }
+    if s == "title" { arn_ui_update(dt)  return 0.0 }
+    if st_get("arn_ov", "") != "" {
+        arn_ov_update(dt)
+        arn_camera(dt)
+        return 0.0
+    }
+    # pause
+    if arn_any("start") != "" || key_pressed("p") || key_pressed("escape") && st_get("game_embedded", 0.0) < 0.5 {
+        arn_pause_open()
+        return 0.0
+    }
+    if s == "fight" { arn_fight_update(dt) }
+    if s == "field" { arn_field_update(dt) }
+    return 0.0
+}
+# everyone acts: fighters, monsters, shots, particles
+fn arn_world_step(dt) {
+    if st_get("arn_freeze", 0.0) > 0.0 {
+        st_set("arn_freeze", st_get("arn_freeze", 0.0) - dt)
+        # the super's owner keeps animating its wind-up
+        return 0.0
+    }
+    bind n = arn_unit_n()
+    bind u = 0.0
+    while u < n {
+        if fg(u, "on") > 0.5 {
+            if u < 1.5 { arn_fighter_step(u, dt) } else { arn_monster_step(u, dt) }
+        }
+        bind u = u + 1.0
+    }
+    arn_separate()
+    arn_proj_step(dt)
+    arn_fx_step(dt)
+    st_set("arn_combo_call_t", st_get("arn_combo_call_t", 9.0) + dt)
+    bind u = 0.0
+    while u < 2.0 {
+        if fg(u, "on") > 0.5 {
+            fs(u, "ctime", fg(u, "ctime") + dt)
+            if fg(u, "stun") <= 0.0 || fg(u, "red") < fg(u, "hp") { fs(u, "red", max(fg(u, "hp"), fg(u, "red") - dt * 220.0)) }
+        }
+        bind u = u + 1.0
+    }
+}
+fn arn_banner(txt, t) {
+    st_set("arn_banner", txt)
+    st_set("arn_banner_t", 0.0)
+    st_set("arn_banner_len", t)
+}
+fn arn_toast(txt) {
+    st_set("arn_toast", txt)
+    st_set("arn_toast_t", 0.0)
+}
+
+# ── versus rounds ─────────────────────────────────────────────────────────────
+# Bout (Street Fighter): health, a 99 count, best of three, chip damage, K.O.
+# Smash: damage % that grows the knockback, three stocks, ring-outs off the arena
+fn arn_smash() { return st_get("arn_rules", "bout") == "smash" }
+fn arn_fight_begin() {
+    st_set("arn_rules", arn_prof("rules", "bout"))
+    if st_get("arn_mode", "") != "versus" { st_set("arn_rules", "bout") }
+    st_set("arn_round", 1.0)
+    st_set("arn_coop", 0.0)
+    if st_get("arn_p0_id", "") == "" { st_set("arn_p0_id", "vagrant")  st_set("arn_p0_dev", "kb") }
+    if st_get("arn_p1_id", "") == "" { st_set("arn_p1_id", "knight")  st_set("arn_p1_cpu", 3.0) }
+    arn_fighter_init(0.0)
+    arn_fighter_init(1.0)
+    bind sp = arn_spawn_pos("P1", 0.0 - 4.0, 0.0)
+    arn_cam_snap(0.0, list_get(sp, 1) - 1.5, 0.0, 0.0)
+    arn_round_begin()
+    if st_get("arn_mode", "") == "arcade" || st_get("arn_mode", "") == "jobtrial" { arn_vs_splash() }
+}
+fn arn_round_begin() {
+    arn_proj_clear()
+    bind u = 0.0
+    while u < 2.0 {
+        bind keep = [fg(u, "wins"), fg(u, "stocks"), fg(u, "meter")]
+        bind sp = arn_spawn_pos(sel(u < 0.5, "P1", "P2"), sel(u < 0.5, 0.0 - 4.0, 4.0), 0.0)
+        arn_unit_base(u, list_get(sp, 0), list_get(sp, 1), list_get(sp, 2), arn_yaw_to(u, 0.0, 0.0))
+        fs(u, "yaw", atan2(0.0 - list_get(sp, 0), 0.0 - list_get(sp, 2)))
+        fs(u, "hp", fg(u, "hpmax"))
+        fs(u, "red", fg(u, "hpmax"))
+        fs(u, "pct", 0.0)
+        fs(u, "wins", list_get(keep, 0))
+        fs(u, "stocks", list_get(keep, 1))
+        fs(u, "meter", list_get(keep, 2))
+        fs(u, "st", "intro")
+        bind u = u + 1.0
+    }
+    st_set("arn_phase", "intro")
+    st_set("arn_pt", 0.0)
+    st_set("arn_timer", arn_prof("timer", 99.0))
+    st_set("arn_first", 0.0)
+    st_set("arn_banner", "")
+    st_set("arn_intro_vo", 0.0)
+}
+fn arn_rounds_to_win() { return sel(arn_smash(), 1.0, arn_prof("rounds", 2.0)) }
+fn arn_fight_update(dt) {
+    bind ph = st_get("arn_phase", "intro")
+    st_set("arn_pt", st_get("arn_pt", 0.0) + dt)
+    bind pt = st_get("arn_pt", 0.0)
+    bind sdt = dt * st_get("arn_slow", 1.0)
+    if ph == "intro" {
+        bind first = st_get("arn_round", 1.0) < 1.5
+        if first && pt > 0.2 && st_get("arn_intro_vo", 0.0) < 0.5 { st_set("arn_intro_vo", 1.0)  arn_vo(fgs(0.0, "voice"), "intro", 2.0) }
+        if first && pt > 1.9 && st_get("arn_intro_vo", 0.0) < 1.5 {
+            st_set("arn_intro_vo", 2.0)
+            if fgs(1.0, "voice") != fgs(0.0, "voice") { arn_vo(fgs(1.0, "voice"), "intro", 2.0) }
+        }
+        bind t0 = sel(first, 3.6, 0.8)
+        if pt > t0 && st_get("arn_banner", "") == "" {
+            bind r = st_get("arn_round", 1.0)
+            if arn_smash() { arn_banner("READY?", 1.0)  arn_announce("ready") }
+            else if r > 1.5 && fg(0.0, "wins") >= arn_rounds_to_win() - 1.0 && fg(1.0, "wins") >= arn_rounds_to_win() - 1.0 { arn_banner("FINAL ROUND", 1.3)  arn_announce("final") }
+            else { arn_banner("ROUND " + num_str(r), 1.3)  arn_announce(sel(r < 1.5, "round1", sel(r < 2.5, "round2", "round3"))) }
+        }
+        if pt > t0 + 1.4 {
+            arn_banner(sel(arn_smash(), "GO!", "FIGHT!"), 0.9)
+            arn_announce(sel(arn_smash(), "go", "fight"))
+            st_set("arn_phase", "fight")
+            st_set("arn_pt", 0.0)
+            arn_set_st(0.0, "idle")
+            arn_set_st(1.0, "idle")
+        }
+        arn_world_step(sdt)
+        arn_camera(dt)
+        return 0.0
+    }
+    if ph == "fight" {
+        arn_input(0.0, sdt)
+        arn_input(1.0, sdt)
+        if !arn_smash() && st_get("arn_mode", "") != "training" && st_get("arn_freeze", 0.0) <= 0.0 {
+            st_set("arn_timer", max(0.0, st_get("arn_timer", 99.0) - sdt))
+            if st_get("arn_timer", 0.0) <= 0.0 { arn_time_over() }
+        }
+        if st_get("arn_mode", "") == "training" { arn_training_tick(sdt) }
+        arn_fall_check()
+    }
+    arn_world_step(sdt)
+    if ph == "ko" {
+        st_set("arn_slow", min(1.0, st_get("arn_slow", 1.0) + dt * 0.45))
+        if pt > 3.4 { arn_round_over() }
+    }
+    if ph == "over" && pt > 1.6 { arn_after_round() }
+    arn_camera(dt)
+    return 0.0
+}
+fn arn_ko(f) {
+    if st_get("arn_phase", "") != "fight" { return 0.0 }
+    bind o = 1.0 - f
+    arn_set_st(f, "ko")
+    fs(f, "vy", 0.0 - 9.0)
+    fs(f, "vx", sin(fg(o, "yaw")) * 7.0)
+    fs(f, "vz", cos(fg(o, "yaw")) * 7.0)
+    fs(f, "ground", 0.0)
+    arn_vo(fgs(f, "voice"), "ko", 3.0)
+    st_set("arn_phase", "ko")
+    st_set("arn_pt", 0.0)
+    st_set("arn_slow", 0.25)
+    st_set("arn_winner", o)
+    arn_banner("K.O.", 2.2)
+    arn_announce("ko")
+    arn_sfx_p("ko", 1.0, 1.0)
+    arn_shake(0.7)
+    st_set("arn_perfect", sel(fg(o, "hp") >= fg(o, "hpmax"), 1.0, 0.0))
+    return 0.0
+}
+fn arn_time_over() {
+    bind a = fg(0.0, "hp") / max(1.0, fg(0.0, "hpmax"))
+    bind b = fg(1.0, "hp") / max(1.0, fg(1.0, "hpmax"))
+    st_set("arn_winner", sel(a > b, 0.0, sel(b > a, 1.0, 0.0 - 1.0)))
+    arn_banner("TIME OVER", 2.0)
+    arn_announce("time_over")
+    st_set("arn_phase", "ko")
+    st_set("arn_pt", 1.6)
+    st_set("arn_perfect", 0.0)
+}
+fn arn_round_over() {
+    bind w = st_get("arn_winner", 0.0)
+    st_set("arn_slow", 1.0)
+    if w >= 0.0 {
+        fs(w, "wins", fg(w, "wins") + 1.0)
+        arn_set_st(w, "win")
+        if st_get("arn_perfect", 0.0) > 0.5 { arn_banner("PERFECT", 1.4)  arn_announce("perfect") }
+    } else { arn_banner("DRAW", 1.4)  arn_announce("draw") }
+    st_set("arn_phase", "over")
+    st_set("arn_pt", 0.0)
+}
+fn arn_after_round() {
+    bind need = arn_rounds_to_win()
+    if fg(0.0, "wins") >= need || fg(1.0, "wins") >= need {
+        st_set("arn_phase", "done")
+        arn_match_over(sel(fg(0.0, "wins") >= need, 0.0, 1.0))
+        return 0.0
+    }
+    st_set("arn_round", st_get("arn_round", 1.0) + 1.0)
+    arn_round_begin()
+    return 0.0
+}
+# falling off: a ring-out (Smash: lose a stock; Bout: K.O.)
+fn arn_fall_check() {
+    bind u = 0.0
+    while u < 2.0 {
+        if fg(u, "y") > st_get("arn_killy", 14.0) && fgs(u, "st") != "out" && fgs(u, "st") != "ko" {
+            arn_sfx_p("ringout", 1.0, 1.0)
+            arn_shake(0.5)
+            if !arn_smash() {
+                fs(u, "hp", 0.0)
+                arn_ko(u)
+            } else {
+                fs(u, "stocks", fg(u, "stocks") - 1.0)
+                arn_vo(fgs(u, "voice"), "ko", 3.0)
+                arn_set_st(u, "out")
+                if fg(u, "stocks") <= 0.0 {
+                    st_set("arn_winner", 1.0 - u)
+                    arn_banner("GAME!", 2.0)
+                    arn_announce("game")
+                    st_set("arn_phase", "ko")
+                    st_set("arn_pt", 0.0)
+                    st_set("arn_slow", 0.35)
+                    st_set("arn_perfect", 0.0)
+                } else {
+                    arn_banner("RING OUT", 1.0)
+                    arn_announce("ringout")
+                }
+            }
+        }
+        # back from a ring-out, invulnerable for a moment
+        if fgs(u, "st") == "out" && fg(u, "stt") > 1.5 && st_get("arn_phase", "") == "fight" {
+            fs(u, "stt", fg(u, "stt") + 0.0)
+            bind sp = arn_spawn_pos(sel(u < 0.5, "P1", "P2"), 0.0, 0.0)
+            fs(u, "x", list_get(sp, 0) * 0.5)
+            fs(u, "z", list_get(sp, 2) * 0.5)
+            fs(u, "y", list_get(sp, 1) - 5.0)
+            fs(u, "vx", 0.0)
+            fs(u, "vy", 0.0)
+            fs(u, "vz", 0.0)
+            fs(u, "pct", 0.0)
+            fs(u, "inv", 2.0)
+            arn_set_st(u, "jump")
+            arn_ring_fx(fg(u, "x"), fg(u, "y"), fg(u, "z"), arn_fcol(fgs(u, "id")))
+        }
+        if fgs(u, "st") == "out" { fs(u, "stt", fg(u, "stt") + game_dt()) }
+        bind u = u + 1.0
+    }
+}
+fn arn_training_tick(dt) {
+    bind u = 0.0
+    while u < 2.0 {
+        if fg(u, "stun") <= 0.0 && fgs(u, "st") != "move" { fs(u, "hp", min(fg(u, "hpmax"), fg(u, "hp") + dt * 500.0)) }
+        if fg(u, "hp") < 1.0 { fs(u, "hp", 1.0) }
+        fs(u, "meter", 300.0)
+        bind u = u + 1.0
+    }
+    # the dummy's behaviour (pause menu): stand, guard, jump, or the CPU
+    bind dm = st_get("arn_dummy", "stand")
+    fs(1.0, "cpu", sel(dm == "cpu", 4.0, 0.0))
+    if dm != "cpu" {
+        fs(1.0, "dev", "")
+        fs(1.0, "in_dx", 0.0)
+        fs(1.0, "in_dy", 0.0)
+        fs(1.0, "in_g", sel(dm == "guard", 1.0, 0.0))
+        if dm == "jump" && fg(1.0, "ground") > 0.5 && rand() < 0.03 { fs(1.0, "b_jump", 0.2) }
+    }
+    st_set("arn_timer", 99.0)
+}
+# a unit's health hit zero
+fn arn_unit_down(v, killer) {
+    if fgs(v, "st") == "dead" || fgs(v, "st") == "ko" { return 0.0 }
+    if fgs(v, "kind") == "monster" {
+        arn_set_st(v, "dead")
+        fs(v, "hp", 0.0)
+        arn_sfx_p("monster_die", 0.9, sel(fg(v, "size") > 3.0, 0.6, 1.0))
+        arn_burst3(fg(v, "x"), fg(v, "y") - fg(v, "height") * 0.5, fg(v, "z"), arn_col(arn_t("monsters", fgs(v, "id"), "col")), 24.0)
+        if arn_scr() == "field" { arn_field_kill(v) }
+        return 0.0
+    }
+    if arn_scr() == "fight" { arn_ko(v)  return 0.0 }
+    if arn_scr() == "field" { arn_player_down(v) }
+    return 0.0
+}
+
+# ── the field (Job Path) ──────────────────────────────────────────────────────
+fn arn_field_begin() {
+    st_set("arn_mode", "jobpath")
+    st_set("arn_coop", 0.0)
+    st_set("arn_rules", "bout")
+    st_set("arn_p0_id", arn_prof("jp.job", "vagrant"))
+    st_set("arn_p0_jp", 1.0)
+    st_set("arn_p0_cpu", 0.0)
+    if st_get("arn_p0_dev", "") == "" { st_set("arn_p0_dev", "kb") }
+    st_set("arn_p1_id", "")
+    arn_fighter_init(0.0)
+    fs(1.0, "on", 0.0)
+    st_set("arn_field_lv", arn_prof("jp.lv", 1.0))
+    # back from a trial at the arena gate: stand at the gate
+    bind back = st_get("arn_field_at", "")
+    st_set("arn_field_at", "")
+    if back != "" {
+        bind sp = arn_spawn_pos(back, 0.0, 0.0)
+        fs(0.0, "x", list_get(sp, 0) + 1.5)
+        fs(0.0, "z", list_get(sp, 2) - 1.5)
+        fs(0.0, "y", list_get(sp, 1))
+    }
+    arn_camps_init()
+    arn_cam_snap(fg(0.0, "x"), fg(0.0, "y") - 1.5, fg(0.0, "z"), fg(0.0, "yaw"))
+    st_set("arn_area_t", 0.0)
+    if st_get("arn_trial_msg", "") != "" {
+        arn_toast(st_get("arn_trial_msg", ""))
+        st_set("arn_trial_msg", "")
+    }
+}
+fn arn_field_update(dt) {
+    st_set("arn_area_t", st_get("arn_area_t", 0.0) + dt)
+    arn_input(0.0, dt)
+    arn_world_step(dt)
+    arn_camps_tick(dt)
+    # talk to the npc in reach
+    bind n = arn_near_npc(0.0)
+    if n >= 0.0 && arn_btn(0.0, "talk") && arn_can_act(0.0) {
+        arn_eat(0.0, "talk")
+        arn_eat(0.0, "jump")
+        arn_npc_use(n)
+    }
+    # fell off the world
+    if fg(0.0, "y") > st_get("arn_killy", 14.0) {
+        bind sp = arn_spawn_pos("P1", 0.0, 0.0)
+        fs(0.0, "x", list_get(sp, 0))
+        fs(0.0, "y", list_get(sp, 1) - 2.0)
+        fs(0.0, "z", list_get(sp, 2))
+        fs(0.0, "vy", 0.0)
+        fs(0.0, "hp", max(1.0, fg(0.0, "hp") - fg(0.0, "hpmax") * 0.1))
+    }
+    if fgs(0.0, "st") == "ko" && fg(0.0, "stt") > 2.5 {
+        bind sp = arn_spawn_pos("P1", 0.0, 0.0)
+        bind keepm = fg(0.0, "meter")
+        arn_fighter_init(0.0)
+        fs(0.0, "meter", keepm)
+        fs(0.0, "inv", 2.0)
+        arn_cam_snap(fg(0.0, "x"), fg(0.0, "y") - 1.5, fg(0.0, "z"), fg(0.0, "yaw"))
+    }
+    arn_camera(dt)
+}
+fn arn_player_down(v) {
+    arn_set_st(v, "ko")
+    fs(v, "vy", 0.0 - 6.0)
+    arn_vo(fgs(v, "voice"), "ko", 3.0)
+    arn_banner("DEFEATED", 2.2)
+    # a tenth of this level's experience is lost
+    arn_prof_set("jp.xp", max(0.0, arn_prof("jp.xp", 0.0) - arn_jp_xp_next(arn_prof("jp.lv", 1.0)) * 0.1))
+}
+fn arn_field_kill(v) {
+    bind xp = arn_tn("monsters", fgs(v, "id"), "xp") * (1.0 + st_get("arn_field_lv", 1.0) * 0.04)
+    arn_float_text(fg(v, "x"), fg(v, "y") - fg(v, "height") - 0.4, fg(v, "z"), "+" + num_str(floor(xp)) + " XP", c_rgb(140.0, 230.0, 255.0))
+    if fgs(v, "id") == "golem" {
+        arn_prof_set("jp.golem", 1.0)
+        arn_banner("GOLEM DEFEATED", 2.0)
+        arn_announce("congrats")
+    }
+    arn_jp_xp(xp)
+}
+fn arn_jp_xp(xp) {
+    bind ups = arn_jp_gain(floor(xp))
+    if ups > 0.5 {
+        arn_banner("LEVEL UP!  Lv " + num_str(arn_prof("jp.lv", 1.0)), 1.8)
+        arn_announce("level_up")
+        arn_sfx_p("levelup", 1.0, 1.0)
+        arn_ring_fx(fg(0.0, "x"), fg(0.0, "y"), fg(0.0, "z"), c_rgb(255.0, 230.0, 120.0))
+        # the level's power at once (keeping the health hpk)
+        bind hpk = fg(0.0, "hp") / max(1.0, fg(0.0, "hpmax"))
+        arn_fighter_init(0.0)
+        fs(0.0, "hp", fg(0.0, "hpmax") * min(1.0, hpk + 0.3))
+        st_set("arn_field_lv", arn_prof("jp.lv", 1.0))
+        if len(arn_jp_changes()) > 0.5 { arn_toast("A job change is ready - visit the Job Master") }
+    }
+    arn_profile_save()
+}
+# the npc within reach of unit u, or -1
+fn arn_near_npc(u) {
+    if arn_scr() != "field" { return 0.0 - 1.0 }
+    bind best = 0.0 - 1.0
+    bind bd = 2.6
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "tag") == "npc" && nd_get(i, "vis") > 0.5 {
+            bind dx = nd_get(i, "px") - fg(u, "x")
+            bind dz = nd_get(i, "pz") - fg(u, "z")
+            bind d = sqrt(dx * dx + dz * dz)
+            if d < bd { bind bd = d  bind best = i }
+        }
+        bind i = i + 1.0
+    }
+    return best
+}
+fn arn_npc_use(n) {
+    bind role = nd_ex(n, "role", "")
+    arn_sfx_p("ui_ok", 0.8, 1.0)
+    if role == "job" { arn_job_open() }
+    if role == "gate" { arn_trials_open(nd_get(n, "name")) }
+    if role == "save" {
+        fs(0.0, "hp", fg(0.0, "hpmax"))
+        arn_profile_save()
+        arn_toast("Rested at the Prism Shrine. Your journey is saved.")
+        arn_sfx_p("heal", 0.9, 1.0)
+    }
+}
+# a trial fight from the arena gate of the field: back to the field afterwards
+fn arn_trial_start(opp, lv, gate) {
+    st_set("arn_mode", "jobtrial")
+    st_set("arn_p0_id", arn_prof("jp.job", "vagrant"))
+    st_set("arn_p0_jp", 1.0)
+    st_set("arn_p0_cpu", 0.0)
+    st_set("arn_p1_id", opp)
+    st_set("arn_p1_jp", 0.0)
+    st_set("arn_p1_dev", "cpu")
+    st_set("arn_p1_cpu", clampf(floor(1.0 + lv / 6.0), 1.0, 8.0))
+    st_set("arn_p1_lv", lv)
+    st_set("arn_trial_lv", lv)
+    st_set("arn_field_at", gate)
+    st_set("arn_field_scene", st_get("game_scene", "scenes/field.lscene"))
+    bind stg = list_get(["coliseum", "forest", "harbor", "cave", "roofs"], floor(rand() * 4.99))
+    if opp == "rainbo" { bind stg = "throne" }
+    arn_goto("scenes/" + stg + ".lscene")
+}
+
+# ── testing from the command line: --arena "fight:knight,blade; auto; field; shots" ─
+fn arn_test_do(s) {
+    bind acts = str_split(s, ";")
+    bind i = 0.0
+    while i < len(acts) {
+        bind a = str_trim(list_get(acts, i))
+        bind c = str_find(a, ":")
+        bind k = sel(c > 0.0, str_slice(a, 0.0, c), a)
+        bind v = sel(c > 0.0, str_slice(a, c + 1.0, str_len(a) - c - 1.0), "")
+        if k == "auto" { st_set("arn_auto", 1.0) }
+        if k == "autoplay" { st_set("arn_auto", 1.0)  st_set("arn_test_cpu", to_number(sel(v == "", "6", v)))  fs(0.0, "cpu", st_get("arn_test_cpu", 6.0)) }
+        if k == "cpu" {
+            # both fighters on the CPU (a demo match)
+            st_set("arn_p0_cpu", to_number(sel(v == "", "4", v)))
+            fs(0.0, "cpu", to_number(sel(v == "", "4", v)))
+        }
+        if k == "vs" {
+            bind p = str_split(v, ",")
+            st_set("arn_mode", "versus")
+            st_set("arn_p0_id", list_get(p, 0))
+            st_set("arn_p0_dev", "kb")
+            st_set("arn_p1_id", list_get(p, 1))
+            st_set("arn_p1_dev", "cpu")
+            st_set("arn_p1_cpu", 4.0)
+            if len(p) > 2.0 { arn_prof_sets("rules", list_get(p, 2)) }
+            arn_goto("scenes/" + sel(len(p) > 3.0, list_get(p, 3), "coliseum") + ".lscene")
+        }
+        if k == "field" {
+            st_set("arn_p0_dev", "kb")
+            if v != "" { arn_prof_sets("jp.job", v)  arn_prof_set("jp.lv", 12.0) }
+            arn_goto("scenes/field.lscene")
+        }
+        if k == "screen" { st_set("arn_ui", v) }
+        if k == "move" { st_set("arn_test_move", v) }
+        if k == "unlock" { arn_prof_set("unlock_all", 1.0) }
+        if k == "trial" { arn_trial_start(sel(v == "", "knight", v), arn_prof("jp.lv", 1.0), "Arena Gate") }
+        if k == "job" { arn_job_open() }
+        bind i = i + 1.0
+    }
+}

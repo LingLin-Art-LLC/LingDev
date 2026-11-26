@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a1d5c"/>
+      <stop offset="1" stop-color="#0d0a24"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff6ad5"/>
+      <stop offset="1" stop-color="#6ad0ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+  <!-- an isometric cube: the 3-D scene -->
+  <g fill="none" stroke="url(#neon)" stroke-width="10" stroke-linejoin="round">
+    <path d="M128 40 L196 78 L196 150 L128 188 L60 150 L60 78 Z"/>
+    <path d="M60 78 L128 116 L196 78 M128 116 L128 188"/>
+  </g>
+  <!-- the play triangle on the cube's face -->
+  <path d="M108 128 L108 168 L140 148 Z" fill="#ffffff"/>
+  <!-- a timeline with a playhead -->
+  <rect x="44" y="204" width="168" height="10" rx="5" fill="#3b3070"/>
+  <rect x="44" y="204" width="92" height="10" rx="5" fill="url(#neon)"/>
+  <rect x="132" y="194" width="8" height="30" rx="3" fill="#ffffff"/>
+</svg>

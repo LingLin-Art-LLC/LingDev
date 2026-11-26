@@ -1,0 +1,1315 @@
+# rt_hazard.ling - "hazard" mode: Ling Hazard, a music-driven Asteroids shooter (Beat Hazard style).
+#
+# One scene with `mode=hazard` runs the game (st `hz_screen`): the title, the song and difficulty
+# select, play, the victory (SONG SURVIVED) or game-over (SIGNAL LOST) sequence and the results.
+# The songs are the Dance Ling remixes: assets/charts/<id>.chart gives each one's beat grid, energy
+# per beat and the kick / snare / hat transients; a live FFT of the playing track gives the rest.
+#
+#   the music drives it: the louder the track (FFT loudness against its running peak), the bigger,
+#     brighter and harder-hitting your bullets and the faster you fire; kicks throw asteroids in
+#     from the edges and punch the camera, snares bring enemy waves, hats spark the field, every
+#     bar can bring a squadron, and when the song's energy stays at its peak a boss arrives.
+#   play: fly in the wrapped arena (W A S D / left stick), aim with the mouse (or the right stick)
+#     and fire (left button / J / right stick), smart bomb with Space / right button / A (clears
+#     the screen). Asteroids split into smaller ones; drones chase, gunships shoot, spinners spray,
+#     the boss fires rings. Power-ups: POWER (wider, faster guns, five levels), SHIELD, BOMB, 1UP,
+#     x2 (double score) and OVERDRIVE (giant piercing bullets). Kills build a multiplier that a
+#     hit resets. Survive to the end of the song.
+#   look: wireframe + faceted glass rocks and ships in the song's colours, glowing bullets coloured
+#     by spectrum band, a kaleidoscope of wire shapes behind the field, a radial spectrum ring,
+#     graffiti tags flashing on events (BASS DROP, MULTIPLIER, WARNING), particles everywhere,
+#     bloom and frame-blur trails.
+
+fn hazard_on() { return st_get("hz_on", 0.0) > 0.5 }
+fn hz_hue(h) { return dz_hue(h) }
+fn hz_white() { return c_rgb(255.0, 255.0, 255.0) }
+fn hz_sc(c, k) { return dz_scale(c, k) }
+
+fn hz_sfx(name, vol, pitch) {
+    if !plat_has_audio() { return 0.0 - 1.0 }
+    bind key = "hz_sfx_" + name
+    if st_has(key) < 0.5 { st_set(key, plat_sample_load(game_path("assets/sfx/" + name + ".wav"))) }
+    bind id = st_get(key, 0.0 - 1.0)
+    if id < 0.0 { return 0.0 - 1.0 }
+    return plat_sample_play_pitch(id, vol, pitch)
+}
+fn hz_diffs() { return ["CHILL", "NORMAL", "HAZARD", "INSANE"] }
+fn hz_dmul() { return list_get([0.6, 1.0, 1.45, 2.1], st_get("hz_diff", 1.0)) }
+
+# the arena: the play plane is z = 0, 60 units from the eye, so it spans +-30 vertically
+fn hz_fy() { return 30.0 }
+fn hz_fx() { return 30.0 * st_get("hz_aspect", 1.7778) }
+
+# ── lists ────────────────────────────────────────────────────────────────────
+fn hz_keys_b() { return ["hb_x", "hb_y", "hb_vx", "hb_vy", "hb_t", "hb_d", "hb_h", "hb_r", "hb_p"] }
+fn hz_keys_a() { return ["ha_x", "ha_y", "ha_vx", "ha_vy", "ha_r", "ha_hp", "ha_rot", "ha_spin", "ha_k", "ha_h"] }
+fn hz_keys_e() { return ["he_x", "he_y", "he_vx", "he_vy", "he_k", "he_hp", "he_mhp", "he_t", "he_r", "he_rot"] }
+fn hz_keys_q() { return ["hq_x", "hq_y", "hq_vx", "hq_vy", "hq_t"] }
+fn hz_keys_p() { return ["hp_x", "hp_y", "hp_k", "hp_t"] }
+fn hz_keys_t() { return ["ht_w", "ht_t", "ht_x", "ht_y", "ht_h", "ht_s"] }
+fn hz_keys_w() { return ["hw_x", "hw_y", "hw_z", "hw_k", "hw_s", "hw_r", "hw_h", "hw_v"] }
+fn hz_clear(keys) {
+    bind i = 0.0
+    while i < len(keys) {
+        st_lclear(list_get(keys, i))
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn hz_del(keys, i) {
+    bind k = 0.0
+    while k < len(keys) {
+        st_ldel(list_get(keys, k), i)
+        bind k = k + 1.0
+    }
+    return 0.0
+}
+
+# ── enter / leave ────────────────────────────────────────────────────────────
+fn hazard_enter() {
+    st_set("hz_on", 1.0)
+    plat_pfx_clear()
+    plat_pfx_max(4000.0)
+    plat_tm_fov(0.0, 0.0)
+    plat_post(0.0, 0.0, 0.0, 0.0, 1.0)
+    plat_frame_blur(to_number(sc_ex("blur", "0.45")))
+    st_set("hz_font", hud_font(""))
+    st_set("hz_glyph", hud_font("Daemon"))
+    if st_has("hz_diff") < 0.5 { st_set("hz_diff", 1.0) }
+    st_set("hz_best", to_number(plat_read(game_path("hazard_best.txt"))))
+    hz_clear(hz_keys_w())
+    # the shared victory shards spawn relative to this depth: just in front of the play plane
+    st_set("dz_camz", 0.0 - 40.0)
+    hz_goto("title")
+    return 0.0
+}
+fn hazard_leave() {
+    if hazard_on() {
+        plat_post(0.0, 0.0, 0.0, 0.0, 0.0)
+        plat_frame_blur(0.0)
+        plat_pfx_clear()
+        plat_music_stop()
+    }
+    st_set("hz_on", 0.0)
+    return 0.0
+}
+fn hz_goto(sc) {
+    st_set("hz_screen", sc)
+    st_set("hz_st", 0.0)
+    if sc == "title" || sc == "select" {
+        bind ids = dz_songs()
+        if len(ids) > 0.0 {
+            bind id = list_get(ids, sel(sc == "select", clampf(st_get("hz_sel", 0.0), 0.0, len(ids) - 1.0), floor(rand() * len(ids) * 0.999)))
+            if st_get("hz_prev", "") != id || st_get("hz_music_on", 0.0) < 0.5 { hz_preview(id) }
+        }
+    }
+    return 0.0
+}
+fn hz_preview(id) {
+    dz_load(id, "normal", false)
+    st_set("hz_prev", id)
+    plat_music_stop()
+    bind start = floor(st_get("dz_len", 120.0) * 0.4)
+    if st_get("dz_mid", 0.0 - 1.0) >= 0.0 {
+        plat_music_volume(0.8)
+        plat_music_play(st_get("dz_mid", 0.0))
+        plat_music_seek(start)
+    }
+    st_set("dz_clock", start)
+    st_set("dz_music_on", 1.0)
+    st_set("hz_music_on", 1.0)
+    dz_events_seek(start)
+    return 0.0
+}
+
+# ── the music: loudness, bands, transients ───────────────────────────────────
+# eight bands from a 4096-point FFT, each against its own falling peak; `hz_int` is the overall
+# intensity (what powers the guns), `hz_bass` the low end
+fn hz_music(dt) {
+    bind g = []
+    if st_get("dz_music_on", 0.0) > 0.5 { bind g = plat_music_fft_groups(st_get("dz_mid", 0.0 - 1.0), 4096.0, 8.0) }
+    bind tot = 0.0
+    bind k = 0.0
+    while k < 8.0 {
+        bind v = 0.0
+        if k < len(g) { bind v = list_get(g, k) }
+        bind pk = max(v, max(0.0001, st_get("hzf_p" + num_str(k), 0.0) * pow(0.5, dt / 6.0)))
+        st_set("hzf_p" + num_str(k), pk)
+        bind n = clampf(v / pk, 0.0, 1.0)
+        st_set("hzf_" + num_str(k), max(n * n, st_get("hzf_" + num_str(k), 0.0) - dt * 3.0))
+        bind tot = tot + n
+        bind k = k + 1.0
+    }
+    bind target = clampf(tot / 8.0 * 1.25, 0.0, 1.0)
+    bind cur = st_get("hz_int", 0.0)
+    if target > cur { bind cur = cur + (target - cur) * min(1.0, dt * 12.0) } else { bind cur = cur + (target - cur) * min(1.0, dt * 2.0) }
+    st_set("hz_int", cur)
+    st_set("hz_bass", (st_get("hzf_0", 0.0) + st_get("hzf_1", 0.0)) * 0.5)
+    dz_spectrum(dt)
+    return 0.0
+}
+fn hz_band(k) { return st_get("hzf_" + num_str(k), 0.0) }
+# transients from the chart: dz_events fires dz_on_kick / snare / hat; Hazard listens through these
+fn hz_events(t) {
+    bind pre = ["dk", "ds", "dh"]
+    bind b = 0.0
+    while b < 3.0 {
+        bind key = list_get(pre, b)
+        bind i = st_get(key + "_i", 0.0)
+        bind n = st_llen(key + "_t")
+        bind go = true
+        while go {
+            if i >= n {
+                bind go = false
+            } else if st_lget(key + "_t", i) > t {
+                bind go = false
+            } else {
+                bind s = min(1.0, st_lget(key + "_s", i) / 1.2)
+                if b == 0.0 { hz_on_kick(s) } else if b == 1.0 { hz_on_snare(s) } else { hz_on_hat(s) }
+                bind i = i + 1.0
+            }
+        }
+        st_set(key + "_i", i)
+        bind b = b + 1.0
+    }
+    return 0.0
+}
+fn hz_on_kick(s) {
+    st_set("hz_kick", max(st_get("hz_kick", 0.0), s))
+    st_set("dz_kick", max(st_get("dz_kick", 0.0), s))
+    st_set("hz_hue", st_get("hz_hue", 0.0) + 0.03 * s)
+    if st_get("hz_screen", "") == "play" && s > 0.5 && rand() < 0.55 * hz_dmul() {
+        if st_llen("ha_x") < 10.0 + 12.0 * st_get("hz_int", 0.0) * hz_dmul() { hz_rock_spawn_edge(3.0 + floor(rand() * 2.0 * st_get("hz_int", 0.0))) }
+    }
+    return 0.0
+}
+fn hz_on_snare(s) {
+    st_set("hz_snare", max(st_get("hz_snare", 0.0), s))
+    if st_get("hz_screen", "") == "play" && s > 0.5 {
+        st_set("hz_snarec", st_get("hz_snarec", 0.0) + 1.0)
+        if st_get("hz_snarec", 0.0) % max(1.0, floor(6.0 / hz_dmul())) == 0.0 && st_llen("he_x") < 4.0 + 8.0 * st_get("hz_int", 0.0) * hz_dmul() {
+            bind r = rand()
+            bind k = 0.0
+            if r > 0.55 { bind k = 1.0 }
+            if r > 0.85 && st_get("hz_int", 0.0) > 0.5 { bind k = 2.0 }
+            hz_enemy_spawn(k)
+        }
+    }
+    return 0.0
+}
+fn hz_on_hat(s) {
+    st_set("hz_hat", max(st_get("hz_hat", 0.0), s))
+    if s > 0.35 {
+        bind a = rand() * 6.283
+        bind r = 20.0 + rand() * 30.0
+        plat_pfx_emit(cos(a) * r, sin(a) * r * 0.6, 8.0, 0.0, 0.0, 0.0 - 30.0, 0.5, 0.5, 0.05, hz_hue(rand()), hz_white(), 1.0, 0.0, 0.0, 0.7)
+    }
+    return 0.0
+}
+
+# ── spawning ─────────────────────────────────────────────────────────────────
+fn hz_rock_add(x, y, vx, vy, size) {
+    bind r = list_get([0.0, 1.3, 2.4, 3.8, 5.6], clampf(size, 1.0, 4.0))
+    st_lpush("ha_x", x)
+    st_lpush("ha_y", y)
+    st_lpush("ha_vx", vx)
+    st_lpush("ha_vy", vy)
+    st_lpush("ha_r", r)
+    st_lpush("ha_hp", 1.0 + size * size * 0.9)
+    st_lpush("ha_rot", rand() * 6.283)
+    st_lpush("ha_spin", (rand() - 0.5) * 2.4)
+    st_lpush("ha_k", list_get([3.0, 2.0, 3.0, 1.0, 3.0], floor(rand() * 4.99)))
+    st_lpush("ha_h", rand())
+    return 0.0
+}
+fn hz_rock_spawn_edge(size) {
+    bind fx = hz_fx()
+    bind fy = hz_fy()
+    bind side = floor(rand() * 3.999)
+    bind x = (rand() * 2.0 - 1.0) * fx
+    bind y = (rand() * 2.0 - 1.0) * fy
+    if side == 0.0 { bind x = 0.0 - fx - 4.0 }
+    if side == 1.0 { bind x = fx + 4.0 }
+    if side == 2.0 { bind y = 0.0 - fy - 4.0 }
+    if side == 3.0 { bind y = fy + 4.0 }
+    bind a = atan2(st_get("hz_py", 0.0) - y, st_get("hz_px", 0.0) - x) + (rand() - 0.5) * 1.2
+    bind sp = (5.0 + rand() * 7.0) * (0.8 + 0.5 * st_get("hz_int", 0.0)) * (0.7 + 0.3 * hz_dmul())
+    hz_rock_add(x, y, cos(a) * sp, sin(a) * sp, size)
+    return 0.0
+}
+fn hz_enemy_spawn(k) {
+    bind fx = hz_fx()
+    bind fy = hz_fy()
+    bind a = rand() * 6.283
+    bind x = cos(a) * (fx + 5.0)
+    bind y = sin(a) * (fy + 5.0)
+    bind hp = list_get([3.0, 6.0, 10.0, 260.0], k) * (0.8 + 0.3 * hz_dmul())
+    if k == 3.0 {
+        bind x = 0.0
+        bind y = 0.0 - fy - 12.0
+    }
+    st_lpush("he_x", x)
+    st_lpush("he_y", y)
+    st_lpush("he_vx", 0.0)
+    st_lpush("he_vy", 0.0)
+    st_lpush("he_k", k)
+    st_lpush("he_hp", hp)
+    st_lpush("he_mhp", hp)
+    st_lpush("he_t", rand() * 2.0)
+    st_lpush("he_r", list_get([1.6, 2.2, 2.6, 8.0], k))
+    st_lpush("he_rot", 0.0)
+    return 0.0
+}
+fn hz_power_drop(x, y, chance) {
+    if rand() > chance { return 0.0 }
+    bind r = rand()
+    bind k = 0.0
+    if r > 0.42 { bind k = 1.0 }
+    if r > 0.58 { bind k = 2.0 }
+    if r > 0.70 { bind k = 4.0 }
+    if r > 0.84 { bind k = 5.0 }
+    if r > 0.95 { bind k = 3.0 }
+    st_lpush("hp_x", x)
+    st_lpush("hp_y", y)
+    st_lpush("hp_k", k)
+    st_lpush("hp_t", 0.0)
+    return 0.0
+}
+fn hz_power_name(k) { return list_get(["POWER", "SHIELD", "BOMB", "1UP", "x2", "OVERDRIVE"], k) }
+fn hz_power_col(k) { return list_get([c_rgb(255.0, 210.0, 40.0), c_rgb(60.0, 200.0, 255.0), c_rgb(255.0, 80.0, 60.0), c_rgb(120.0, 255.0, 120.0), c_rgb(255.0, 100.0, 255.0), c_rgb(255.0, 255.0, 255.0)], k) }
+fn hz_tag(word, h) {
+    if st_llen("ht_w") > 5.0 { hz_del(hz_keys_t(), 0.0) }
+    st_lpush("ht_w", word)
+    st_lpush("ht_t", 0.0)
+    st_lpush("ht_x", 0.15 + rand() * 0.7)
+    st_lpush("ht_y", 0.2 + rand() * 0.55)
+    st_lpush("ht_h", h)
+    st_lpush("ht_s", 0.8 + rand() * 0.8)
+    return 0.0
+}
+fn hz_tag_words() { return ["HAZARD", "BASS DROP", "FEEL IT", "LOUDER", "NEON", "OVERLOAD", "PULSE", "RESONANCE", "灵", "SIGNAL", "WAVEFORM", "FREQUENCY"] }
+
+# ── start / end of a song ────────────────────────────────────────────────────
+fn hz_start() {
+    bind id = list_get(dz_songs(), clampf(st_get("hz_sel", 0.0), 0.0, len(dz_songs()) - 1.0))
+    plat_music_stop()
+    dz_load(id, "normal", false)
+    st_set("hz_song", id)
+    hz_clear(hz_keys_b())
+    hz_clear(hz_keys_a())
+    hz_clear(hz_keys_e())
+    hz_clear(hz_keys_q())
+    hz_clear(hz_keys_p())
+    hz_clear(hz_keys_t())
+    plat_pfx_clear()
+    bind keys = ["hz_px", "hz_py", "hz_vx", "hz_vy", "hz_score", "hz_kills", "hz_rocks", "hz_shots", "hz_hits", "hz_shield_t", "hz_over_t", "hz_x2_t", "hz_dead_t", "hz_fire_t", "hz_boss_t", "hz_snarec", "hz_bosses", "hz_peak"]
+    bind i = 0.0
+    while i < len(keys) {
+        st_set(list_get(keys, i), 0.0)
+        bind i = i + 1.0
+    }
+    st_set("hz_lives", list_get([5.0, 3.0, 3.0, 2.0], st_get("hz_diff", 1.0)))
+    st_set("hz_bombs", 2.0)
+    st_set("hz_pow", 1.0)
+    st_set("hz_multi", 1.0)
+    st_set("hz_inv_t", 2.5)
+    st_set("hz_ang", 0.0 - 1.5708)
+    st_set("hz_end", "")
+    st_set("dz_clock", 0.0 - 2.0)
+    st_set("dz_music_on", 0.0)
+    st_set("hz_started", 0.0)
+    dz_events_seek(0.0)
+    hz_sfx("select", 0.8, 1.0)
+    st_set("hz_screen", "play")
+    st_set("hz_st", 0.0)
+    return 0.0
+}
+fn hz_end(kind) {
+    if st_get("hz_end", "") != "" { return 0.0 }
+    st_set("hz_end", kind)
+    st_set("hz_end_t", 0.0)
+    if kind == "win" {
+        hz_sfx("life", 0.9, 1.0)
+        hz_sfx("bigboom", 0.6, 1.3)
+        dz_shards_burst(30.0, false)
+        st_set("hz_flash", 1.0)
+        bind sc = st_get("hz_score", 0.0) + st_get("hz_lives", 0.0) * 25000.0 + st_get("hz_bombs", 0.0) * 5000.0
+        st_set("hz_score", sc)
+    } else {
+        hz_sfx("die", 0.9, 0.7)
+        plat_music_stop()
+        st_set("dz_music_on", 0.0)
+        dz_shards_burst(20.0, true)
+    }
+    if st_get("hz_score", 0.0) > st_get("hz_best", 0.0) {
+        st_set("hz_best", st_get("hz_score", 0.0))
+        st_set("hz_newbest", 1.0)
+        plat_write(game_path("hazard_best.txt"), num_str(st_get("hz_score", 0.0)))
+    } else {
+        st_set("hz_newbest", 0.0)
+    }
+    st_set("hz_screen", "end")
+    st_set("hz_st", 0.0)
+    return 0.0
+}
+
+# ── update ───────────────────────────────────────────────────────────────────
+fn hazard_update(dt) {
+    if !hazard_on() { return 0.0 }
+    bind dt = min(dt, 0.05)
+    st_set("hz_st", st_get("hz_st", 0.0) + dt)
+    bind sc = st_get("hz_screen", "title")
+    dz_clock_step(dt)
+    hz_music(dt)
+    if sc == "play" { hz_play_update(dt) }
+    else if sc == "select" { hz_select_update(dt) }
+    else if sc == "end" { hz_end_update(dt) }
+    else { hz_title_update(dt) }
+    hz_events(st_get("dz_clock", 0.0))
+    hz_bg_step(dt)
+    dz_shards_step(dt)
+    st_set("hz_rmb", sel(mouse_down_right(), 1.0, 0.0))
+    plat_pfx_step(dt, 0.0, 0.0, 1000000.0, 0.0)
+    st_set("hz_kick", max(0.0, st_get("hz_kick", 0.0) - dt * 5.0))
+    st_set("hz_snare", max(0.0, st_get("hz_snare", 0.0) - dt * 4.0))
+    st_set("hz_hat", max(0.0, st_get("hz_hat", 0.0) - dt * 8.0))
+    st_set("hz_flash", max(0.0, st_get("hz_flash", 0.0) - dt * 2.5))
+    st_set("hz_shake", max(0.0, st_get("hz_shake", 0.0) - dt * 3.0))
+    # tags
+    bind i = st_llen("ht_w") - 1.0
+    while i >= 0.0 {
+        st_lset("ht_t", i, st_lget("ht_t", i) + dt)
+        if st_lget("ht_t", i) > 1.6 { hz_del(hz_keys_t(), i) }
+        bind i = i - 1.0
+    }
+    # the camera: straight down onto the plane, shaken by kicks and explosions, breathing with the bass
+    bind sh = st_get("hz_shake", 0.0) + st_get("hz_kick", 0.0) * 0.35
+    bind ox = (rand() - 0.5) * sh * 1.6
+    bind oy = (rand() - 0.5) * sh * 1.6
+    bind zz = 0.0 - 59.0 + st_get("hz_bass", 0.0) * 2.0
+    cam_look_at(ox, oy, zz, ox * 0.3, oy * 0.3, 0.0, 1.0)
+    return 0.0
+}
+fn hz_rmb_pressed() { return mouse_down_right() && st_get("hz_rmb", 0.0) < 0.5 }
+fn hz_ok() { return key_pressed("enter") || key_pressed("space") || plat_gamepad_button(7.0) && st_get("hz_pad7", 0.0) < 0.5 }
+fn hz_back() { return key_pressed("escape") }
+fn hz_title_update(dt) {
+    if hz_ok() || u_pressed() || (st_get("game_autoplay", 0.0) > 0.5 && st_get("hz_st", 0.0) > 1.5) {
+        hz_sfx("select", 0.8, 1.0)
+        hz_goto("select")
+    } else if hz_back() && st_get("game_embedded", 0.0) < 0.5 {
+        st_set("game_quit", 1.0)
+    }
+    st_set("hz_pad7", sel(plat_gamepad_button(7.0), 1.0, 0.0))
+    return 0.0
+}
+fn hz_select_update(dt) {
+    bind n = len(dz_songs())
+    if n < 1.0 { return 0.0 }
+    bind moved = false
+    if key_pressed("up") || key_pressed("w") { st_set("hz_sel", (st_get("hz_sel", 0.0) + n - 1.0) % n)  bind moved = true }
+    if key_pressed("down") || key_pressed("s") { st_set("hz_sel", (st_get("hz_sel", 0.0) + 1.0) % n)  bind moved = true }
+    if key_pressed("left") || key_pressed("a") { st_set("hz_diff", max(0.0, st_get("hz_diff", 1.0) - 1.0))  hz_sfx("blip", 0.5, 0.9) }
+    if key_pressed("right") || key_pressed("d") { st_set("hz_diff", min(3.0, st_get("hz_diff", 1.0) + 1.0))  hz_sfx("blip", 0.5, 1.1) }
+    if moved {
+        hz_sfx("blip", 0.6, 1.0)
+        st_set("hz_sel_t", st_get("hz_st", 0.0))
+        st_set("hz_pending", 1.0)
+    }
+    if st_get("hz_pending", 0.0) > 0.5 && st_get("hz_st", 0.0) - st_get("hz_sel_t", 0.0) > 0.35 {
+        st_set("hz_pending", 0.0)
+        hz_preview(list_get(dz_songs(), st_get("hz_sel", 0.0)))
+    }
+    if hz_ok() || (st_get("game_autoplay", 0.0) > 0.5 && st_get("hz_st", 0.0) > 1.5) { hz_start() }
+    else if hz_back() { hz_goto("title") }
+    st_set("hz_pad7", sel(plat_gamepad_button(7.0), 1.0, 0.0))
+    return 0.0
+}
+fn hz_end_update(dt) {
+    st_set("hz_end_t", st_get("hz_end_t", 0.0) + dt)
+    bind st = st_get("hz_st", 0.0)
+    if st_get("hz_end", "") == "win" && floor(st * 2.2) != st_get("hz_fw", 0.0 - 1.0) {
+        st_set("hz_fw", floor(st * 2.2))
+        bind a = rand() * 6.283
+        plat_pfx_burst(cos(a) * 25.0 * rand(), sin(a) * 15.0 * rand(), 5.0, 110.0, 18.0, 1.4, 1.2, 0.0, hz_hue(rand()), hz_white(), 0.0, 0.3, 0.0, 0.0, 0.0)
+        st_set("dz_kick", 1.0)
+    }
+    if st > 2.0 && (hz_ok() || hz_back() || u_pressed() || (st_get("game_autoplay", 0.0) > 0.5 && st > 6.0)) {
+        hz_sfx("select", 0.8, 1.0)
+        st_set("hz_music_on", 0.0)
+        hz_goto("select")
+    }
+    st_set("hz_pad7", sel(plat_gamepad_button(7.0), 1.0, 0.0))
+    return 0.0
+}
+
+fn hz_wrap(v, lim) {
+    if v > lim + 4.0 { return v - 2.0 * (lim + 4.0) }
+    if v < 0.0 - lim - 4.0 { return v + 2.0 * (lim + 4.0) }
+    return v
+}
+
+fn hz_play_update(dt) {
+    bind t = st_get("dz_clock", 0.0)
+    if st_get("hz_started", 0.0) < 0.5 && t >= 0.0 {
+        st_set("hz_started", 1.0)
+        st_set("dz_music_on", 1.0)
+        if st_get("dz_mid", 0.0 - 1.0) >= 0.0 {
+            plat_music_volume(1.0)
+            plat_music_play(st_get("dz_mid", 0.0))
+            plat_music_seek(0.0)
+        }
+        hz_tag("GO!", 0.0)
+        st_set("hz_flash", 0.8)
+    }
+    if hz_back() {
+        plat_music_stop()
+        st_set("hz_music_on", 0.0)
+        hz_goto("select")
+        return 0.0
+    }
+    bind fx = hz_fx()
+    bind fy = hz_fy()
+    bind int = st_get("hz_int", 0.0)
+    bind auto = st_get("game_autoplay", 0.0) > 0.5
+    st_set("hz_peak", max(st_get("hz_peak", 0.0), int))
+    # ── the ship ──
+    bind px = st_get("hz_px", 0.0)
+    bind py = st_get("hz_py", 0.0)
+    bind vx = st_get("hz_vx", 0.0)
+    bind vy = st_get("hz_vy", 0.0)
+    bind alive = st_get("hz_dead_t", 0.0) <= 0.0
+    bind ix = 0.0
+    bind iy = 0.0
+    if key_down("a") || key_down("left") { bind ix = ix - 1.0 }
+    if key_down("d") || key_down("right") { bind ix = ix + 1.0 }
+    if key_down("w") || key_down("up") { bind iy = iy - 1.0 }
+    if key_down("s") || key_down("down") { bind iy = iy + 1.0 }
+    if abs(plat_gamepad_lx()) > 0.2 { bind ix = plat_gamepad_lx() }
+    if abs(plat_gamepad_ly()) > 0.2 { bind iy = plat_gamepad_ly() }
+    # aim: the mouse on the plane, or the right stick
+    bind k = st_get("hz_wpp", 0.05)
+    bind mx = (mouse_x() - st_get("hz_scx", 640.0)) * k
+    bind my = (mouse_y() - st_get("hz_scy", 360.0)) * k
+    bind ang = atan2(my - py, mx - px)
+    bind fire = mouse_down() || key_down("j")
+    if abs(plat_gamepad_rx()) > 0.3 || abs(plat_gamepad_ry()) > 0.3 {
+        bind ang = atan2(plat_gamepad_ry(), plat_gamepad_rx())
+        bind fire = true
+    }
+    bind bomb = key_pressed("space") || hz_rmb_pressed() || plat_gamepad_button(0.0) && st_get("hz_pad0", 0.0) < 0.5
+    st_set("hz_pad0", sel(plat_gamepad_button(0.0), 1.0, 0.0))
+    if auto {
+        # attract mode: circle the arena, aim at the nearest threat, fire, bomb when crowded
+        bind ix = cos(t * 0.5) * 0.8 - px * 0.03
+        bind iy = sin(t * 0.7) * 0.8 - py * 0.03
+        bind best = 999999.0
+        bind i = 0.0
+        while i < st_llen("ha_x") {
+            bind d = (st_lget("ha_x", i) - px) * (st_lget("ha_x", i) - px) + (st_lget("ha_y", i) - py) * (st_lget("ha_y", i) - py)
+            if d < best { bind best = d  bind ang = atan2(st_lget("ha_y", i) - py, st_lget("ha_x", i) - px) }
+            bind i = i + 1.0
+        }
+        bind i = 0.0
+        while i < st_llen("he_x") {
+            bind d = (st_lget("he_x", i) - px) * (st_lget("he_x", i) - px) + (st_lget("he_y", i) - py) * (st_lget("he_y", i) - py)
+            if d * 0.6 < best { bind best = d * 0.6  bind ang = atan2(st_lget("he_y", i) - py, st_lget("he_x", i) - px) }
+            bind i = i + 1.0
+        }
+        bind fire = true
+        bind bomb = st_llen("hq_x") > 30.0 && st_get("hz_bombs", 0.0) > 0.0
+    }
+    st_set("hz_ang", ang)
+    if alive {
+        bind il = sqrt(ix * ix + iy * iy)
+        if il > 1.0 { bind ix = ix / il  bind iy = iy / il }
+        bind acc = 95.0
+        bind vx = (vx + ix * acc * dt) * pow(0.12, dt)
+        bind vy = (vy + iy * acc * dt) * pow(0.12, dt)
+        bind px = clampf(px + vx * dt, 0.0 - fx + 1.5, fx - 1.5)
+        bind py = clampf(py + vy * dt, 0.0 - fy + 1.5, fy - 1.5)
+        if il > 0.1 && rand() < 0.7 { plat_pfx_emit(px - cos(atan2(vy, vx)) * 1.2, py - sin(atan2(vy, vx)) * 1.2, 0.0, 0.0 - vx * 0.3 + (rand() - 0.5) * 4.0, 0.0 - vy * 0.3 + (rand() - 0.5) * 4.0, 0.0, 0.35, 0.7 + int, 0.0, hz_hue(t * 0.5), hz_white(), 0.0, 0.0, 0.0, 0.9) }
+        # guns: rate, size and damage all grow with the music's loudness
+        st_set("hz_fire_t", st_get("hz_fire_t", 0.0) - dt)
+        if fire && st_get("hz_fire_t", 0.0) <= 0.0 {
+            bind over = st_get("hz_over_t", 0.0) > 0.0
+            st_set("hz_fire_t", (0.13 - 0.06 * int) * sel(over, 0.7, 1.0))
+            bind lvl = st_get("hz_pow", 1.0)
+            bind shots = list_get([1.0, 2.0, 3.0, 5.0, 7.0], clampf(lvl - 1.0, 0.0, 4.0))
+            bind spread = 0.09 + 0.02 * lvl
+            bind s = 0.0
+            while s < shots {
+                bind a = ang + (s - (shots - 1.0) * 0.5) * spread
+                bind sp = 70.0 + 30.0 * int
+                st_lpush("hb_x", px + cos(a) * 1.6)
+                st_lpush("hb_y", py + sin(a) * 1.6)
+                st_lpush("hb_vx", cos(a) * sp + vx * 0.3)
+                st_lpush("hb_vy", sin(a) * sp + vy * 0.3)
+                st_lpush("hb_t", 0.0)
+                st_lpush("hb_d", (1.0 + 2.5 * int) * sel(over, 3.0, 1.0))
+                st_lpush("hb_h", st_get("hz_hue", 0.0) + t * 0.4 + s * 0.06 + int * 0.3)
+                st_lpush("hb_r", (0.45 + 0.9 * int) * sel(over, 2.2, 1.0))
+                st_lpush("hb_p", sel(over, 1.0, 0.0))
+                bind s = s + 1.0
+            }
+            st_set("hz_shots", st_get("hz_shots", 0.0) + shots)
+            hz_sfx("laser", 0.18 + 0.12 * int, 0.8 + 0.5 * int + rand() * 0.06)
+        }
+        if bomb && st_get("hz_bombs", 0.0) > 0.0 { hz_bomb() }
+    } else {
+        st_set("hz_dead_t", st_get("hz_dead_t", 0.0) - dt)
+        if st_get("hz_dead_t", 0.0) <= 0.0 {
+            bind px = 0.0
+            bind py = 0.0
+            bind vx = 0.0
+            bind vy = 0.0
+            st_set("hz_inv_t", 3.0)
+        }
+    }
+    st_set("hz_px", px)
+    st_set("hz_py", py)
+    st_set("hz_vx", vx)
+    st_set("hz_vy", vy)
+    bind timers = ["hz_inv_t", "hz_shield_t", "hz_over_t", "hz_x2_t"]
+    bind i = 0.0
+    while i < len(timers) {
+        st_set(list_get(timers, i), max(0.0, st_get(list_get(timers, i), 0.0) - dt))
+        bind i = i + 1.0
+    }
+    # ── bullets ──
+    bind i = st_llen("hb_x") - 1.0
+    while i >= 0.0 {
+        bind bt = st_lget("hb_t", i) + dt
+        bind bx = st_lget("hb_x", i) + st_lget("hb_vx", i) * dt
+        bind by = st_lget("hb_y", i) + st_lget("hb_vy", i) * dt
+        if bt > 1.2 || abs(bx) > fx + 3.0 || abs(by) > fy + 3.0 { hz_del(hz_keys_b(), i) } else {
+            st_lset("hb_t", i, bt)
+            st_lset("hb_x", i, bx)
+            st_lset("hb_y", i, by)
+        }
+        bind i = i - 1.0
+    }
+    # ── rocks drift and wrap ──
+    bind i = 0.0
+    while i < st_llen("ha_x") {
+        st_lset("ha_x", i, hz_wrap(st_lget("ha_x", i) + st_lget("ha_vx", i) * dt, fx))
+        st_lset("ha_y", i, hz_wrap(st_lget("ha_y", i) + st_lget("ha_vy", i) * dt, fy))
+        st_lset("ha_rot", i, st_lget("ha_rot", i) + st_lget("ha_spin", i) * dt * (1.0 + int))
+        bind i = i + 1.0
+    }
+    # ── enemies ──
+    hz_enemies_update(dt, px, py, alive)
+    # ── enemy bullets ──
+    bind i = st_llen("hq_x") - 1.0
+    while i >= 0.0 {
+        bind qt = st_lget("hq_t", i) + dt
+        bind qx = st_lget("hq_x", i) + st_lget("hq_vx", i) * dt
+        bind qy = st_lget("hq_y", i) + st_lget("hq_vy", i) * dt
+        if qt > 5.0 || abs(qx) > fx + 3.0 || abs(qy) > fy + 3.0 { hz_del(hz_keys_q(), i) } else {
+            st_lset("hq_t", i, qt)
+            st_lset("hq_x", i, qx)
+            st_lset("hq_y", i, qy)
+        }
+        bind i = i - 1.0
+    }
+    # ── power-ups drift toward the ship ──
+    bind i = st_llen("hp_x") - 1.0
+    while i >= 0.0 {
+        bind pt = st_lget("hp_t", i) + dt
+        bind ux = st_lget("hp_x", i)
+        bind uy = st_lget("hp_y", i)
+        bind dx = px - ux
+        bind dy = py - uy
+        bind d = sqrt(dx * dx + dy * dy)
+        if d < 14.0 && alive {
+            bind ux = ux + dx / max(d, 0.1) * dt * (30.0 - d * 1.5)
+            bind uy = uy + dy / max(d, 0.1) * dt * (30.0 - d * 1.5)
+        }
+        st_lset("hp_x", i, ux)
+        st_lset("hp_y", i, uy)
+        st_lset("hp_t", i, pt)
+        if d < 2.2 && alive {
+            hz_pickup(st_lget("hp_k", i))
+            hz_del(hz_keys_p(), i)
+        } else if pt > 12.0 {
+            hz_del(hz_keys_p(), i)
+        }
+        bind i = i - 1.0
+    }
+    hz_collisions(px, py, alive)
+    # ── the boss: when the song's energy sits at its peak ──
+    st_set("hz_boss_t", st_get("hz_boss_t", 0.0) + dt)
+    bind boss_alive = false
+    bind i = 0.0
+    while i < st_llen("he_k") {
+        if st_lget("he_k", i) == 3.0 { bind boss_alive = true }
+        bind i = i + 1.0
+    }
+    if !boss_alive && t > 30.0 && st_get("hz_boss_t", 0.0) > 55.0 / hz_dmul() && dz_energy() > 0.7 && int > 0.55 && t < st_get("dz_len", 999.0) - 25.0 {
+        st_set("hz_boss_t", 0.0)
+        hz_enemy_spawn(3.0)
+        hz_sfx("warn", 0.8, 1.0)
+        hz_tag("WARNING", 0.0)
+        hz_tag("BOSS INCOMING", 0.95)
+        st_set("hz_flash", 0.5)
+    }
+    # ── the end: survive the song ──
+    if st_get("hz_started", 0.0) > 0.5 && t > st_get("dz_len", 999.0) - 0.3 { hz_end("win") }
+    if st_get("hz_lives", 1.0) <= 0.0 && st_get("hz_dead_t", 0.0) <= 0.0 { hz_end("lose") }
+    return 0.0
+}
+
+fn hz_enemies_update(dt, px, py, alive) {
+    bind int = st_get("hz_int", 0.0)
+    bind fx = hz_fx()
+    bind fy = hz_fy()
+    bind i = 0.0
+    while i < st_llen("he_x") {
+        bind k = st_lget("he_k", i)
+        bind x = st_lget("he_x", i)
+        bind y = st_lget("he_y", i)
+        bind vx = st_lget("he_vx", i)
+        bind vy = st_lget("he_vy", i)
+        bind et = st_lget("he_t", i) + dt
+        bind dx = px - x
+        bind dy = py - y
+        bind d = max(0.5, sqrt(dx * dx + dy * dy))
+        if k == 0.0 {
+            # drone: chases, wobbling
+            bind sp = (11.0 + 6.0 * int) * (0.8 + 0.2 * hz_dmul())
+            bind vx = vx + (dx / d * sp - vx) * min(1.0, dt * 2.0) + sin(et * 5.0) * 0.6
+            bind vy = vy + (dy / d * sp - vy) * min(1.0, dt * 2.0) + cos(et * 5.0) * 0.6
+        } else if k == 1.0 {
+            # gunship: keeps its distance, shoots on a timer that the music speeds up
+            bind want = 22.0
+            bind vx = vx + ((dx / d) * (d - want) * 0.8 - vx) * min(1.0, dt * 1.5) + (0.0 - dy / d) * 4.0 * dt * 10.0
+            bind vy = vy + ((dy / d) * (d - want) * 0.8 - vy) * min(1.0, dt * 1.5) + (dx / d) * 4.0 * dt * 10.0
+            if et > 1.8 / (0.6 + int * hz_dmul()) && alive {
+                bind et = 0.0
+                hz_enemy_shot(x, y, atan2(dy, dx), 22.0 + 10.0 * int)
+            }
+        } else if k == 2.0 {
+            # spinner: drifts across, spraying a spiral
+            if abs(vx) + abs(vy) < 1.0 {
+                bind vx = (0.0 - x) * 0.12 + (rand() - 0.5) * 8.0
+                bind vy = (0.0 - y) * 0.12 + (rand() - 0.5) * 8.0
+            }
+            if et > 0.12 / (0.5 + int * 0.5 * hz_dmul()) {
+                bind et = 0.0
+                bind a = st_lget("he_rot", i) * 2.0
+                hz_enemy_shot(x, y, a, 16.0)
+                hz_enemy_shot(x, y, a + 3.14159, 16.0)
+            }
+        } else {
+            # the boss: comes down, sways, fires rings and aimed bursts in time with the music
+            bind ty = 0.0 - fy * 0.45
+            bind vx = sin(et * 0.4) * 8.0
+            bind vy = (ty - y) * 1.2
+            if et > 1.3 / (0.6 + 0.6 * int * hz_dmul()) {
+                bind et = 0.0
+                bind n = 14.0 + floor(10.0 * int)
+                bind a0 = rand() * 6.283
+                bind j = 0.0
+                while j < n {
+                    hz_enemy_shot(x, y, a0 + j / n * 6.283, 14.0 + 6.0 * int)
+                    bind j = j + 1.0
+                }
+                hz_enemy_shot(x, y, atan2(dy, dx), 26.0)
+                hz_enemy_shot(x, y, atan2(dy, dx) + 0.15, 26.0)
+                hz_enemy_shot(x, y, atan2(dy, dx) - 0.15, 26.0)
+            }
+        }
+        bind x = x + vx * dt
+        bind y = y + vy * dt
+        if k != 3.0 {
+            bind x = hz_wrap(x, fx)
+            bind y = hz_wrap(y, fy)
+        }
+        st_lset("he_x", i, x)
+        st_lset("he_y", i, y)
+        st_lset("he_vx", i, vx)
+        st_lset("he_vy", i, vy)
+        st_lset("he_t", i, et)
+        st_lset("he_rot", i, st_lget("he_rot", i) + dt * (1.5 + int * 3.0))
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn hz_enemy_shot(x, y, a, sp) {
+    if st_llen("hq_x") > 160.0 { return 0.0 }
+    st_lpush("hq_x", x)
+    st_lpush("hq_y", y)
+    st_lpush("hq_vx", cos(a) * sp)
+    st_lpush("hq_vy", sin(a) * sp)
+    st_lpush("hq_t", 0.0)
+    return 0.0
+}
+
+# all hits in a few native tm_collide calls
+fn hz_collisions(px, py, alive) {
+    # bullets vs rocks
+    bind hits = plat_tm_collide(st_get("hb_x", []), st_get("hb_y", []), st_get("hb_r", []), st_get("ha_x", []), st_get("ha_y", []), st_get("ha_r", []))
+    bind dead_b = []
+    bind dmg_a = []
+    bind i = 0.0
+    while i < len(hits) {
+        bind b = list_get(hits, i)
+        bind a = list_get(hits, i + 1.0)
+        if !l_has(dead_b, b) {
+            if st_lget("hb_p", b) < 0.5 { bind dead_b = list_push(dead_b, b) }
+            st_lset("ha_hp", a, st_lget("ha_hp", a) - st_lget("hb_d", b))
+            if !l_has(dmg_a, a) { bind dmg_a = list_push(dmg_a, a) }
+            st_set("hz_hits", st_get("hz_hits", 0.0) + 1.0)
+        }
+        bind i = i + 2.0
+    }
+    # bullets vs enemies
+    bind hits = plat_tm_collide(st_get("hb_x", []), st_get("hb_y", []), st_get("hb_r", []), st_get("he_x", []), st_get("he_y", []), st_get("he_r", []))
+    bind dmg_e = []
+    bind i = 0.0
+    while i < len(hits) {
+        bind b = list_get(hits, i)
+        bind e = list_get(hits, i + 1.0)
+        if !l_has(dead_b, b) {
+            if st_lget("hb_p", b) < 0.5 { bind dead_b = list_push(dead_b, b) }
+            st_lset("he_hp", e, st_lget("he_hp", e) - st_lget("hb_d", b))
+            if !l_has(dmg_e, e) { bind dmg_e = list_push(dmg_e, e) }
+            st_set("hz_hits", st_get("hz_hits", 0.0) + 1.0)
+            plat_pfx_burst(st_lget("hb_x", b), st_lget("hb_y", b), 0.0, 4.0, 10.0, 0.25, 0.4, 0.0, hz_hue(st_lget("hb_h", b)), hz_white(), 1.0, 0.0, 0.0, 0.0, 0.0)
+        }
+        bind i = i + 2.0
+    }
+    # remove spent bullets (highest index first)
+    bind dead_b = hz_sort_desc(dead_b)
+    bind i = 0.0
+    while i < len(dead_b) {
+        hz_del(hz_keys_b(), list_get(dead_b, i))
+        bind i = i + 1.0
+    }
+    # broken rocks split; dead enemies explode (highest index first)
+    bind dmg_a = hz_sort_desc(dmg_a)
+    bind i = 0.0
+    while i < len(dmg_a) {
+        bind a = list_get(dmg_a, i)
+        if st_lget("ha_hp", a) <= 0.0 { hz_rock_break(a) }
+        bind i = i + 1.0
+    }
+    bind dmg_e = hz_sort_desc(dmg_e)
+    bind i = 0.0
+    while i < len(dmg_e) {
+        bind e = list_get(dmg_e, i)
+        if st_lget("he_hp", e) <= 0.0 { hz_enemy_die(e) }
+        bind i = i + 1.0
+    }
+    if !alive || st_get("hz_inv_t", 0.0) > 0.0 { return 0.0 }
+    # the ship vs rocks, enemies and their bullets (the shield eats them)
+    bind shield = st_get("hz_shield_t", 0.0) > 0.0
+    bind pr = sel(shield, 3.2, 1.1)
+    bind h1 = plat_tm_collide([px], [py], pr, st_get("ha_x", []), st_get("ha_y", []), st_get("ha_r", []))
+    bind h2 = plat_tm_collide([px], [py], pr, st_get("he_x", []), st_get("he_y", []), st_get("he_r", []))
+    bind h3 = plat_tm_collide([px], [py], pr, st_get("hq_x", []), st_get("hq_y", []), 0.45)
+    if shield {
+        bind h3d = []
+        bind i = 0.0
+        while i < len(h3) {
+            bind h3d = list_push(h3d, list_get(h3, i + 1.0))
+            bind i = i + 2.0
+        }
+        bind h3d = hz_sort_desc(h3d)
+        bind i = 0.0
+        while i < len(h3d) {
+            hz_del(hz_keys_q(), list_get(h3d, i))
+            bind i = i + 1.0
+        }
+        if len(h1) > 0.0 { hz_rock_break(list_get(h1, 1.0)) }
+        return 0.0
+    }
+    if len(h1) + len(h2) + len(h3) > 0.0 { hz_player_hit() }
+    return 0.0
+}
+fn hz_sort_desc(l) {
+    bind out = []
+    bind i = 0.0
+    while i < len(l) {
+        bind v = list_get(l, i)
+        bind tmp = []
+        bind put = false
+        bind j = 0.0
+        while j < len(out) {
+            if !put && v > list_get(out, j) {
+                bind tmp = list_push(tmp, v)
+                bind put = true
+            }
+            bind tmp = list_push(tmp, list_get(out, j))
+            bind j = j + 1.0
+        }
+        if !put { bind tmp = list_push(tmp, v) }
+        bind out = tmp
+        bind i = i + 1.0
+    }
+    return out
+}
+fn hz_add_score(v) {
+    bind m = st_get("hz_multi", 1.0) * sel(st_get("hz_x2_t", 0.0) > 0.0, 2.0, 1.0)
+    st_set("hz_score", st_get("hz_score", 0.0) + floor(v * m))
+    return 0.0
+}
+fn hz_bump_multi() {
+    bind old = floor(st_get("hz_multi", 1.0))
+    st_set("hz_multi", min(16.0, st_get("hz_multi", 1.0) + 0.1))
+    if floor(st_get("hz_multi", 1.0)) > old { hz_tag("MULTIPLIER x" + num_str(floor(st_get("hz_multi", 1.0))), 0.15) }
+    return 0.0
+}
+fn hz_rock_break(a) {
+    bind x = st_lget("ha_x", a)
+    bind y = st_lget("ha_y", a)
+    bind r = st_lget("ha_r", a)
+    bind size = 1.0
+    if r > 2.0 { bind size = 2.0 }
+    if r > 3.0 { bind size = 3.0 }
+    if r > 5.0 { bind size = 4.0 }
+    bind h = st_lget("ha_h", a)
+    hz_del(hz_keys_a(), a)
+    st_set("hz_rocks", st_get("hz_rocks", 0.0) + 1.0)
+    hz_add_score(list_get([0.0, 100.0, 60.0, 30.0, 20.0], size))
+    hz_bump_multi()
+    plat_pfx_burst(x, y, 0.0, 10.0 + size * 10.0, 8.0 + size * 3.0, 0.7, 0.9, 0.0, hz_hue(h + st_get("hz_hue", 0.0)), hz_white(), 0.0, 0.0, 0.0, 0.0, 0.0)
+    hz_sfx("crack", 0.35 + size * 0.08, 1.3 - size * 0.15 + rand() * 0.1)
+    st_set("hz_shake", max(st_get("hz_shake", 0.0), size * 0.2))
+    if size > 1.0 {
+        bind n = 2.0
+        if size >= 3.0 && rand() < 0.5 { bind n = 3.0 }
+        bind j = 0.0
+        while j < n {
+            bind ang = rand() * 6.283
+            bind sp = 7.0 + rand() * 9.0 + st_get("hz_int", 0.0) * 6.0
+            hz_rock_add(x, y, cos(ang) * sp, sin(ang) * sp, size - 1.0)
+            bind j = j + 1.0
+        }
+    }
+    hz_power_drop(x, y, 0.035 * size)
+    return 0.0
+}
+fn hz_enemy_die(e) {
+    bind x = st_lget("he_x", e)
+    bind y = st_lget("he_y", e)
+    bind k = st_lget("he_k", e)
+    hz_del(hz_keys_e(), e)
+    st_set("hz_kills", st_get("hz_kills", 0.0) + 1.0)
+    hz_add_score(list_get([150.0, 300.0, 500.0, 25000.0], k))
+    hz_bump_multi()
+    if k == 3.0 {
+        st_set("hz_bosses", st_get("hz_bosses", 0.0) + 1.0)
+        hz_sfx("bossdie", 1.0, 1.0)
+        st_set("hz_flash", 1.0)
+        st_set("hz_shake", 2.5)
+        hz_tag("BOSS DESTROYED", 0.3)
+        dz_shards_burst(26.0, false)
+        bind j = 0.0
+        while j < 6.0 {
+            plat_pfx_burst(x + (rand() - 0.5) * 12.0, y + (rand() - 0.5) * 8.0, 0.0, 70.0, 22.0, 1.4, 1.4, 0.0, hz_hue(rand()), hz_white(), 0.0, 0.2, 0.0, 0.0, 0.0)
+            bind j = j + 1.0
+        }
+        hz_power_drop(x - 3.0, y, 1.0)
+        hz_power_drop(x + 3.0, y, 1.0)
+        hz_power_drop(x, y + 3.0, 1.0)
+    } else {
+        hz_sfx("boom", 0.5, 0.9 + rand() * 0.3)
+        plat_pfx_burst(x, y, 0.0, 40.0, 16.0, 0.9, 1.2, 0.0, hz_hue(rand()), hz_white(), 0.0, 0.0, 0.0, 0.0, 0.0)
+        st_set("hz_shake", max(st_get("hz_shake", 0.0), 0.7))
+        hz_power_drop(x, y, 0.22 + 0.08 * k)
+        if rand() < 0.25 { hz_tag(list_get(hz_tag_words(), floor(rand() * 11.99)), rand()) }
+    }
+    return 0.0
+}
+fn hz_player_hit() {
+    bind px = st_get("hz_px", 0.0)
+    bind py = st_get("hz_py", 0.0)
+    st_set("hz_lives", st_get("hz_lives", 1.0) - 1.0)
+    st_set("hz_dead_t", 1.6)
+    st_set("hz_multi", 1.0)
+    st_set("hz_pow", max(1.0, st_get("hz_pow", 1.0) - 1.0))
+    hz_sfx("die", 0.8, 1.0)
+    st_set("hz_flash", 0.8)
+    st_set("hz_shake", 2.0)
+    plat_pfx_burst(px, py, 0.0, 120.0, 20.0, 1.3, 1.4, 0.0, hz_hue(rand()), hz_white(), 0.0, 0.0, 0.0, 0.0, 0.0)
+    hz_tag("SIGNAL LOST", 0.0)
+    # clear the area so the respawn is fair
+    hz_clear(hz_keys_q())
+    return 0.0
+}
+fn hz_bomb() {
+    st_set("hz_bombs", st_get("hz_bombs", 0.0) - 1.0)
+    hz_sfx("bomb", 1.0, 1.0)
+    st_set("hz_flash", 1.0)
+    st_set("hz_shake", 2.2)
+    hz_tag("BASS DROP", 0.85)
+    hz_clear(hz_keys_q())
+    bind i = st_llen("ha_x") - 1.0
+    while i >= 0.0 {
+        if st_lget("ha_r", i) < 3.0 { hz_rock_break(i) } else { st_lset("ha_hp", i, st_lget("ha_hp", i) - 20.0) }
+        bind i = i - 1.0
+    }
+    bind i = st_llen("he_x") - 1.0
+    while i >= 0.0 {
+        st_lset("he_hp", i, st_lget("he_hp", i) - 40.0)
+        if st_lget("he_hp", i) <= 0.0 { hz_enemy_die(i) }
+        bind i = i - 1.0
+    }
+    plat_pfx_burst(st_get("hz_px", 0.0), st_get("hz_py", 0.0), 0.0, 260.0, 60.0, 1.0, 1.6, 0.0, hz_hue(rand()), hz_white(), 1.0, 0.0, 0.0, 0.0, 0.0)
+    return 0.0
+}
+fn hz_pickup(k) {
+    hz_sfx("power", 0.7, 1.0)
+    hz_add_score(250.0)
+    if k == 0.0 { st_set("hz_pow", min(5.0, st_get("hz_pow", 1.0) + 1.0)) }
+    if k == 1.0 { st_set("hz_shield_t", 10.0)  hz_sfx("shield", 0.7, 1.0) }
+    if k == 2.0 { st_set("hz_bombs", min(9.0, st_get("hz_bombs", 0.0) + 1.0)) }
+    if k == 3.0 { st_set("hz_lives", st_get("hz_lives", 0.0) + 1.0)  hz_sfx("life", 0.8, 1.0) }
+    if k == 4.0 { st_set("hz_x2_t", 15.0) }
+    if k == 5.0 { st_set("hz_over_t", 9.0)  st_set("hz_flash", 0.6) }
+    hz_tag(hz_power_name(k) + sel(k == 0.0, " " + num_str(st_get("hz_pow", 1.0)), ""), 0.55)
+    return 0.0
+}
+
+# ── the kaleidoscope behind the field ────────────────────────────────────────
+fn hz_bg_step(dt) {
+    while st_llen("hw_x") < 16.0 {
+        bind a = rand() * 6.283
+        bind r = 10.0 + rand() * 60.0
+        st_lpush("hw_x", cos(a) * r)
+        st_lpush("hw_y", sin(a) * r * 0.6)
+        st_lpush("hw_z", 60.0 + rand() * 120.0)
+        st_lpush("hw_k", list_get([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0], floor(rand() * 6.99)))
+        st_lpush("hw_s", 3.0 + rand() * 9.0)
+        st_lpush("hw_r", rand() * 6.283)
+        st_lpush("hw_h", rand())
+        st_lpush("hw_v", 6.0 + rand() * 10.0)
+    }
+    bind i = st_llen("hw_x") - 1.0
+    while i >= 0.0 {
+        bind z = st_lget("hw_z", i) - dt * st_lget("hw_v", i) * (1.0 + 2.0 * st_get("hz_int", 0.0))
+        if z < 40.0 { hz_del(hz_keys_w(), i) } else {
+            st_lset("hw_z", i, z)
+            st_lset("hw_r", i, st_lget("hw_r", i) + dt * (0.4 + st_get("hz_int", 0.0)))
+        }
+        bind i = i - 1.0
+    }
+    return 0.0
+}
+
+fn hazard_world_native() {
+    if !hazard_on() { return 0.0 }
+    bind t = st_get("dz_clock", 0.0)
+    bind rt = st_get("hz_st", 0.0)
+    bind int = st_get("hz_int", 0.0)
+    bind kick = st_get("hz_kick", 0.0)
+    bind hs = st_get("hz_hue", 0.0) + t * 0.06
+    bind lose = st_get("hz_screen", "") == "end" && st_get("hz_end", "") == "lose"
+    bind fx = hz_fx()
+    bind fy = hz_fy()
+    plat_blend(1.0)
+    # the kaleidoscope: wire shapes sinking toward the plane, rings spinning with the spectrum
+    bind i = 0.0
+    while i < st_llen("hw_x") {
+        bind z = st_lget("hw_z", i)
+        bind fade = clampf(1.0 - z / 190.0, 0.0, 1.0) * clampf((z - 40.0) / 20.0, 0.0, 1.0)
+        bind c = hz_sc(hz_hue(st_lget("hw_h", i) + hs), fade * (0.1 + 0.25 * int + 0.25 * kick))
+        if lose { bind c = hz_sc(c_rgb(255.0, 40.0, 60.0), fade * 0.3) }
+        bind r = st_lget("hw_r", i)
+        plat_tm_wire(st_lget("hw_k", i), st_lget("hw_x", i), st_lget("hw_y", i), z, st_lget("hw_s", i) * (1.0 + 0.3 * kick), r, r * 0.8, r * 0.4, c, 10.0, 0.0)
+        bind i = i + 1.0
+    }
+    bind k = 0.0
+    while k < 6.0 {
+        bind z = 20.0 + k * 18.0
+        bind band = hz_band(k)
+        plat_tm_wire(6.0, 0.0, 0.0, z, (30.0 + k * 8.0) * (1.0 + 0.25 * band), 0.0, 0.0, rt * (0.2 + 0.1 * k) * sel(k % 2.0 < 1.0, 1.0, 0.0 - 1.0), hz_sc(hz_hue(hs + k * 0.12), 0.08 + 0.3 * band), 6.0 + k, 0.0)
+        bind k = k + 1.0
+    }
+    # the arena border pulses with the bass
+    bind bc = hz_sc(hz_hue(hs + 0.5), 0.35 + 0.6 * st_get("hz_bass", 0.0))
+    plat_color(bc)
+    plat_line3d(0.0 - fx, 0.0 - fy, 0.0, fx, 0.0 - fy, 0.0)
+    plat_line3d(fx, 0.0 - fy, 0.0, fx, fy, 0.0)
+    plat_line3d(fx, fy, 0.0, 0.0 - fx, fy, 0.0)
+    plat_line3d(0.0 - fx, fy, 0.0, 0.0 - fx, 0.0 - fy, 0.0)
+    plat_blend(0.0)
+    # rocks: faceted glass bodies with a wire cage in the song's colours
+    bind i = 0.0
+    while i < st_llen("ha_x") {
+        bind r = st_lget("ha_rot", i)
+        bind rr = st_lget("ha_r", i) * (1.0 + 0.12 * kick)
+        bind c = hz_hue(st_lget("ha_h", i) + hs)
+        plat_tm_solid(st_lget("ha_k", i), st_lget("ha_x", i), st_lget("ha_y", i), 0.0, rr, r, r * 0.7, r * 0.4, hz_sc(c, 0.55 + 0.4 * int), 1.0, 0.0, 1.0)
+        plat_blend(1.0)
+        plat_tm_wire(st_lget("ha_k", i), st_lget("ha_x", i), st_lget("ha_y", i), 0.0, rr * 1.04, r, r * 0.7, r * 0.4, hz_sc(c_mix(c, hz_white(), 0.4), 0.8 + 0.4 * kick), 10.0, 1.0)
+        plat_blend(0.0)
+        bind i = i + 1.0
+    }
+    # enemies
+    bind i = 0.0
+    while i < st_llen("he_x") {
+        bind k = st_lget("he_k", i)
+        bind x = st_lget("he_x", i)
+        bind y = st_lget("he_y", i)
+        bind r = st_lget("he_rot", i)
+        if k == 0.0 {
+            plat_tm_solid(2.0, x, y, 0.0, 1.5, r, r * 1.3, 0.0, c_rgb(255.0, 50.0, 80.0), 1.0, 0.0, 1.0)
+            plat_blend(1.0)
+            plat_tm_wire(2.0, x, y, 0.0, 1.6, r, r * 1.3, 0.0, c_rgb(255.0, 160.0, 180.0), 10.0, 1.0)
+        } else if k == 1.0 {
+            plat_tm_solid(0.0, x, y, 0.0, 2.0, r * 0.5, r, 0.3, c_rgb(255.0, 140.0, 30.0), 1.0, 0.0, 1.0)
+            plat_blend(1.0)
+            plat_tm_wire(6.0, x, y, 0.0, 3.0, 0.0, 0.0, r, c_rgb(255.0, 200.0, 80.0), 6.0, 1.0)
+        } else if k == 2.0 {
+            plat_blend(1.0)
+            plat_tm_wire(7.0, x, y, 0.0, 2.6, 0.0, 0.0, r * 2.0, c_rgb(200.0, 80.0, 255.0), 10.0, 1.0)
+            plat_tm_solid(1.0, x, y, 0.0, 1.2, r, r, r, c_rgb(120.0, 40.0, 200.0), 1.0, 1.0, 1.0)
+        } else {
+            # the boss: a glass icosahedron in counter-rotating rings, flashing with the spectrum
+            bind hp = st_lget("he_hp", i) / max(1.0, st_lget("he_mhp", i))
+            plat_tm_solid(3.0, x, y, 0.0, 6.0, r * 0.3, r * 0.5, r * 0.2, hz_sc(hz_hue(hs + 0.9), 0.6 + 0.4 * kick), 1.0, 0.0, 1.0)
+            plat_blend(1.0)
+            plat_tm_wire(3.0, x, y, 0.0, 6.3, r * 0.3, r * 0.5, r * 0.2, hz_white(), 12.0, 1.0)
+            plat_tm_wire(6.0, x, y, 0.0, 9.0 + 2.0 * kick, 0.0, 0.0, r, hz_hue(hs), 12.0, 1.0)
+            plat_tm_wire(6.0, x, y, 0.0, 11.0, 0.0, 0.0, 0.0 - r * 1.4, hz_hue(hs + 0.5), 8.0, 1.0)
+            plat_tm_wire(4.0, x, y, 0.0, 8.0, 1.5708, 0.0, r * 0.6, hz_sc(hz_hue(hs + 0.25), 0.4 + hp * 0.6), 16.0, 0.0)
+        }
+        plat_blend(0.0)
+        bind i = i + 1.0
+    }
+    # power-ups: a spinning ring around a letter
+    bind i = 0.0
+    while i < st_llen("hp_x") {
+        bind k = st_lget("hp_k", i)
+        bind x = st_lget("hp_x", i)
+        bind y = st_lget("hp_y", i)
+        bind blink = st_lget("hp_t", i) < 9.0 || floor(st_lget("hp_t", i) * 8.0) % 2.0 < 1.0
+        if blink {
+            plat_blend(1.0)
+            plat_tm_wire(6.0, x, y, 0.0, 1.8 + 0.3 * sin(rt * 6.0), 0.0, 0.0, rt * 3.0, hz_power_col(k), 6.0, 1.0)
+            plat_tm_wire(6.0, x, y, 0.0, 1.4, 0.0, 0.0, 0.0 - rt * 4.0, hz_white(), 4.0, 0.0)
+            plat_color(hz_power_col(k))
+            bind lt = list_get(["P", "S", "B", "1", "2", "O"], k)
+            plat_text3d(st_get("hz_font", 0.0), x - 0.55, y - 0.9, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 - 1.0, 0.0, 1.8, lt)
+            plat_blend(0.0)
+        }
+        bind i = i + 1.0
+    }
+    # the ship: a glass dart pointing at the aim, a shield bubble, flicker while invulnerable
+    if st_get("hz_screen", "") == "play" && st_get("hz_dead_t", 0.0) <= 0.0 {
+        bind inv = st_get("hz_inv_t", 0.0) > 0.0
+        if !inv || floor(rt * 14.0) % 2.0 < 1.0 {
+            bind px = st_get("hz_px", 0.0)
+            bind py = st_get("hz_py", 0.0)
+            bind a = st_get("hz_ang", 0.0)
+            bind sc = hz_hue(rt * 0.3)
+            if st_get("hz_over_t", 0.0) > 0.0 { bind sc = hz_hue(rt * 3.0) }
+            # shard kind 9 is stretched along local y; turn it to point along the aim
+            plat_tm_solid(9.0, px, py, 0.0, 0.9, 0.0, 0.0, a - 1.5708, c_mix(sc, hz_white(), 0.3), 1.0, 0.0, 1.9)
+            plat_blend(1.0)
+            plat_tm_wire(1.0, px, py, 0.0, 1.5, rt * 2.0, rt * 3.0, 0.0, hz_sc(sc, 0.6 + 0.4 * int), 10.0, 1.0)
+            if st_get("hz_shield_t", 0.0) > 0.0 {
+                bind sa = clampf(st_get("hz_shield_t", 0.0) / 2.0, 0.3, 1.0)
+                plat_tm_wire(5.0, px, py, 0.0, 3.2 + 0.2 * kick, rt, rt * 0.7, 0.0, hz_sc(c_rgb(80.0, 200.0, 255.0), sa), 12.0, 0.0)
+            }
+            plat_blend(0.0)
+        }
+    }
+    # bullets: glowing dots coloured by the spectrum; enemy shots hot pink
+    bind i = 0.0
+    while i < st_llen("hb_x") {
+        plat_tm_billboard(0.0 - 1.0, st_lget("hb_x", i), st_lget("hb_y", i), 0.0, st_lget("hb_r", i) * 3.0, 0.0, hz_hue(st_lget("hb_h", i)), 1.0, 1.0)
+        bind i = i + 1.0
+    }
+    bind i = 0.0
+    while i < st_llen("hq_x") {
+        plat_tm_billboard(0.0 - 1.0, st_lget("hq_x", i), st_lget("hq_y", i), 0.0, 1.6, 0.0, c_rgb(255.0, 60.0, 160.0), 1.0, 1.0)
+        bind i = i + 1.0
+    }
+    plat_blend(1.0)
+    dance_shards_native()
+    plat_pfx_draw()
+    plat_blend(0.0)
+    return 0.0
+}
+
+# ── 2-D: HUD and screens ─────────────────────────────────────────────────────
+fn hz_text(x, y, px, c, s) { px_text(st_get("hz_font", 0.0), x, y, px, c, s) }
+fn hz_tw(px, s) { return font_width(st_get("hz_font", 0.0), px, s) }
+fn hz_split(cx, y, px, c, s, sp) {
+    bind w = hz_tw(px, s)
+    bind x = cx - w * 0.5
+    if sp > 0.0 {
+        hz_text(x - sp, y, px, c_rgb(255.0, 0.0, 90.0), s)
+        hz_text(x + sp, y, px, c_rgb(0.0, 230.0, 255.0), s)
+    }
+    hz_text(x, y, px, c, s)
+    return 0.0
+}
+fn hazard_hud(x, y, w, h) {
+    if !hazard_on() { return 0.0 }
+    bind s = h / 720.0
+    # remember the screen mapping for aiming: the plane is 60 units from the eye, focal = height
+    st_set("hz_scx", x + w * 0.5)
+    st_set("hz_scy", y + h * 0.5)
+    st_set("hz_wpp", 60.0 / max(1.0, h))
+    st_set("hz_aspect", w / max(1.0, h))
+    bind sc = st_get("hz_screen", "title")
+    bind t = st_get("hz_st", 0.0)
+    dz_spec_ring(x + w * 0.5, y + h * 0.5, 330.0 * s, 120.0 * s, sel(sc == "play", 0.12 + 0.2 * st_get("hz_int", 0.0), 0.5), st_get("dz_clock", 0.0))
+    if sc == "play" { hz_play_hud(x, y, w, h) }
+    else if sc == "select" { hz_select_hud(x, y, w, h) }
+    else if sc == "end" { hz_end_hud(x, y, w, h) }
+    else { hz_title_hud(x, y, w, h) }
+    # graffiti tags flashing over everything
+    bind i = 0.0
+    while i < st_llen("ht_w") {
+        bind tt = st_lget("ht_t", i)
+        bind a = clampf(1.0 - tt / 1.6, 0.0, 1.0)
+        bind pop = 1.0 + 0.6 * clampf(1.0 - tt / 0.15, 0.0, 1.0)
+        bind jx = (rand() - 0.5) * 8.0 * s * clampf(1.0 - tt / 0.4, 0.0, 1.0)
+        hz_split(x + w * st_lget("ht_x", i) + jx, y + h * st_lget("ht_y", i), 54.0 * s * st_lget("ht_s", i) * pop, hz_sc(hz_hue(st_lget("ht_h", i) + t), a), st_lget("ht_w", i), 6.0 * s * a)
+        bind i = i + 1.0
+    }
+    bind fl = st_get("hz_flash", 0.0)
+    if fl > 0.0 { px_rect(x, y, w, h, hz_white(), fl * 0.35) }
+    return 0.0
+}
+fn hz_play_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("dz_clock", 0.0)
+    bind int = st_get("hz_int", 0.0)
+    # score, multiplier, lives, bombs, power, the hazard meter (the music's loudness = your firepower)
+    bind scs = num_str(st_get("hz_score", 0.0))
+    hz_text(x + 30.0 * s, y + 18.0 * s, 34.0 * s, hz_white(), scs)
+    bind mc = hz_hue(t * 0.5)
+    hz_text(x + 30.0 * s, y + 58.0 * s, 20.0 * s, mc, "x" + num_str(floor(st_get("hz_multi", 1.0) * 10.0) / 10.0) + sel(st_get("hz_x2_t", 0.0) > 0.0, "  (x2)", ""))
+    bind i = 0.0
+    while i < min(8.0, st_get("hz_lives", 0.0)) {
+        dz_poly([x + w - 40.0 * s - i * 26.0 * s, y + 22.0 * s, x + w - 50.0 * s - i * 26.0 * s, y + 42.0 * s, x + w - 30.0 * s - i * 26.0 * s, y + 42.0 * s], hz_hue(i * 0.1 + t * 0.2), false)
+        bind i = i + 1.0
+    }
+    hz_text(x + w - 200.0 * s, y + 50.0 * s, 15.0 * s, c_rgb(255.0, 120.0, 100.0), "BOMBS " + num_str(st_get("hz_bombs", 0.0)) + "   POWER " + num_str(st_get("hz_pow", 1.0)))
+    bind mx = x + w * 0.5 - 200.0 * s
+    bind my = y + h - 34.0 * s
+    px_rect(mx, my, 400.0 * s, 12.0 * s, c_rgb(10.0, 6.0, 30.0), 0.8)
+    bind segs = 32.0
+    bind k = 0.0
+    while k < segs {
+        if k / segs < int { px_rect(mx + k * 400.0 * s / segs, my, 400.0 * s / segs - 2.0, 12.0 * s, hz_hue(k / segs * 0.7 + t * 0.4), 1.0) }
+        bind k = k + 1.0
+    }
+    hz_split(x + w * 0.5, my - 22.0 * s, 13.0 * s, hz_hue(t), "HAZARD  " + num_str(floor(int * 100.0)) + "%", 1.0 * s)
+    bind pr = clampf(t / max(1.0, st_get("dz_len", 1.0)), 0.0, 1.0)
+    px_rect(x, y + h - 4.0 * s, w * pr, 4.0 * s, hz_hue(t * 0.2), 0.9)
+    hz_text(x + 30.0 * s, y + h - 30.0 * s, 13.0 * s, c_rgb(200.0, 200.0, 240.0), dz_title_of(st_get("hz_song", "")) + "   " + list_get(hz_diffs(), st_get("hz_diff", 1.0)))
+    # the boss bar
+    bind i = 0.0
+    while i < st_llen("he_k") {
+        if st_lget("he_k", i) == 3.0 {
+            bind hp = clampf(st_lget("he_hp", i) / max(1.0, st_lget("he_mhp", i)), 0.0, 1.0)
+            px_rect(x + w * 0.25, y + 90.0 * s, w * 0.5, 10.0 * s, c_rgb(40.0, 0.0, 20.0), 0.8)
+            px_rect(x + w * 0.25, y + 90.0 * s, w * 0.5 * hp, 10.0 * s, hz_hue(t * 2.0), 1.0)
+            hz_split(x + w * 0.5, y + 66.0 * s, 15.0 * s, hz_white(), "RESONATOR", 1.0 * s)
+        }
+        bind i = i + 1.0
+    }
+    if st_get("hz_over_t", 0.0) > 0.0 { hz_split(x + w * 0.5, y + 120.0 * s, 20.0 * s, hz_hue(t * 3.0), "OVERDRIVE " + num_str(ceil(st_get("hz_over_t", 0.0))), 2.0 * s) }
+    if t < 0.0 { hz_split(x + w * 0.5, y + h * 0.42, 80.0 * s, hz_hue(t), sel(t < 0.0 - 1.0, "GET READY", "SURVIVE THE SONG"), 5.0 * s) }
+    # the crosshair at the mouse
+    bind cx = mouse_x()
+    bind cy = mouse_y()
+    bind cr = 10.0 * s * (1.0 + 0.4 * st_get("hz_kick", 0.0))
+    px_ring(cx, cy, cr, hz_hue(t))
+    px_line(cx - cr * 1.6, cy, cx - cr * 0.6, cy, hz_white(), 0.8)
+    px_line(cx + cr * 0.6, cy, cx + cr * 1.6, cy, hz_white(), 0.8)
+    px_line(cx, cy - cr * 1.6, cx, cy - cr * 0.6, hz_white(), 0.8)
+    px_line(cx, cy + cr * 0.6, cx, cy + cr * 1.6, hz_white(), 0.8)
+    return 0.0
+}
+fn hz_title_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("hz_st", 0.0)
+    bind kick = st_get("hz_kick", 0.0)
+    hz_split(x + w * 0.5, y + 170.0 * s, 130.0 * s * (1.0 + 0.05 * kick), c_mix(hz_hue(t * 0.4), hz_white(), 0.3), "LING HAZARD", (5.0 + 12.0 * kick) * s)
+    hz_split(x + w * 0.5, y + 320.0 * s, 22.0 * s, hz_hue(t * 0.4 + 0.5), "the music is the weapon   //   music by Ling Lin", 2.0 * s)
+    if floor(t * 2.0) % 2.0 < 1.0 { hz_split(x + w * 0.5, y + 480.0 * s, 28.0 * s, hz_white(), "PRESS ENTER", 3.0 * s) }
+    hz_split(x + w * 0.5, y + 590.0 * s, 14.0 * s, c_rgb(190.0, 190.0, 230.0), "W A S D fly   mouse aim   left button / J fire   Space / right button smart bomb   Esc back", 1.0 * s)
+    hz_split(x + w * 0.5, y + 620.0 * s, 14.0 * s, c_rgb(190.0, 190.0, 230.0), "BEST " + num_str(st_get("hz_best", 0.0)), 1.0 * s)
+    return 0.0
+}
+fn hz_select_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("hz_st", 0.0)
+    bind ids = dz_songs()
+    bind n = len(ids)
+    bind cur = st_get("hz_sel", 0.0)
+    hz_split(x + w * 0.5, y + 40.0 * s, 36.0 * s, c_mix(hz_hue(t * 0.3), hz_white(), 0.4), "CHOOSE YOUR WEAPON", 3.0 * s)
+    bind k = 0.0 - 3.0
+    while k <= 3.0 {
+        if n > 0.0 {
+            bind idx = (cur + k + n * 10.0) % n
+            bind id = list_get(ids, idx)
+            bind yy = y + 330.0 * s + k * 66.0 * s
+            bind a = clampf(1.0 - abs(k) * 0.26, 0.0, 1.0)
+            bind bw = 640.0 * s
+            bind bx = x + w * 0.5 - bw * 0.5
+            if k == 0.0 {
+                px_rect(bx, yy - 28.0 * s, bw, 56.0 * s, hz_sc(hz_hue(t * 0.3), 0.3), 0.9)
+                px_outline(bx - 2.0, yy - 30.0 * s, bw + 4.0, 60.0 * s, hz_hue(t * 0.5), 1.0)
+            }
+            hz_split(x + w * 0.5, yy - 14.0 * s, sel(k == 0.0, 26.0, 20.0) * s, hz_sc(hz_white(), a), dz_title_of(id) + "   " + num_str(floor(st_get("dzm_bpm_" + id, 0.0))) + " BPM", sel(k == 0.0, 2.0, 0.0) * s)
+        }
+        bind k = k + 1.0
+    }
+    bind d = st_get("hz_diff", 1.0)
+    hz_split(x + w * 0.5, y + h - 110.0 * s, 30.0 * s, list_get([c_rgb(120.0, 220.0, 255.0), c_rgb(255.0, 220.0, 60.0), c_rgb(255.0, 80.0, 90.0), c_rgb(220.0, 80.0, 255.0)], d), "<  " + list_get(hz_diffs(), d) + "  >", 2.0 * s)
+    hz_split(x + w * 0.5, y + h - 56.0 * s, 15.0 * s, c_rgb(190.0, 190.0, 230.0), "UP / DOWN song   LEFT / RIGHT difficulty   ENTER fly   ESC back", 1.0 * s)
+    return 0.0
+}
+fn hz_end_hud(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("hz_st", 0.0)
+    bind win = st_get("hz_end", "") == "win"
+    if !win { px_rect(x, y, w, h, c_rgb(60.0, 0.0, 10.0), 0.4 * clampf(t * 2.0, 0.0, 1.0)) }
+    if win {
+        bind k = 0.0
+        while k < 16.0 {
+            bind a0 = k / 16.0 * 6.283 + t * 0.5
+            dz_poly([x + w * 0.5, y + h * 0.36, x + w * 0.5 + cos(a0) * w, y + h * 0.36 + sin(a0) * w, x + w * 0.5 + cos(a0 + 0.13) * w, y + h * 0.36 + sin(a0 + 0.13) * w], hz_sc(hz_hue(k / 16.0 + t * 0.3), 0.14 * clampf(t * 2.0, 0.0, 1.0)), true)
+            bind k = k + 1.0
+        }
+    }
+    bind text = sel(win, "SONG SURVIVED", "SIGNAL LOST")
+    bind px = 92.0 * s
+    bind tw = hz_tw(px, text)
+    bind x0 = x + w * 0.5 - tw * 0.5
+    bind pen = 0.0
+    bind i = 0.0
+    while i < len(text) {
+        bind ch = substr(text, i, 1.0)
+        bind cw = hz_tw(px, ch)
+        bind ti = t - i * 0.05
+        if ti > 0.0 {
+            bind e = dz_ease(ti / 0.4)
+            bind yy = y + h * 0.3 - (1.0 - e) * 240.0 * s
+            if !win { bind yy = y + h * 0.3 + sin(ti * 40.0 + i) * 6.0 * s * clampf(1.0 - ti, 0.0, 1.0) }
+            bind col = c_mix(hz_hue(i * 0.07 + t * 0.6), hz_white(), 0.25)
+            if !win { bind col = c_rgb(255.0, 50.0, 70.0) }
+            hz_split(x0 + pen + cw * 0.5, yy, px * (1.0 + 0.4 * exp(0.0 - 7.0 * ti) * cos(ti * 20.0)), col, ch, (3.0 + 8.0 * (1.0 - e)) * s)
+        }
+        bind pen = pen + cw
+        bind i = i + 1.0
+    }
+    if t > 1.0 {
+        bind a = clampf((t - 1.0) * 2.0, 0.0, 1.0)
+        bind acc = floor(100.0 * st_get("hz_hits", 0.0) / max(1.0, st_get("hz_shots", 0.0)))
+        hz_split(x + w * 0.5, y + h * 0.5, 56.0 * s, hz_sc(hz_white(), a), num_str(st_get("hz_score", 0.0)), 4.0 * s)
+        hz_split(x + w * 0.5, y + h * 0.5 + 76.0 * s, 17.0 * s, hz_sc(c_rgb(210.0, 210.0, 250.0), a), "rocks " + num_str(st_get("hz_rocks", 0.0)) + "   ships " + num_str(st_get("hz_kills", 0.0)) + "   bosses " + num_str(st_get("hz_bosses", 0.0)) + "   accuracy " + num_str(acc) + "%   peak hazard " + num_str(floor(st_get("hz_peak", 0.0) * 100.0)) + "%", 1.0 * s)
+        if st_get("hz_newbest", 0.0) > 0.5 && floor(t * 3.0) % 2.0 < 1.0 { hz_split(x + w * 0.5, y + h * 0.5 + 110.0 * s, 24.0 * s, c_rgb(255.0, 230.0, 80.0), "NEW BEST", 2.0 * s) }
+    }
+    if t > 2.0 && floor(t * 2.0) % 2.0 < 1.0 { hz_split(x + w * 0.5, y + h - 60.0 * s, 20.0 * s, hz_hue(t), "PRESS ENTER", 2.0 * s) }
+    return 0.0
+}

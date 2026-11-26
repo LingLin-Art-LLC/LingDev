@@ -1,0 +1,2 @@
+lingdev-scene|v=1
+scene|name=Title|kind=3d|bg=0|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=0|camy=-1|camz=0|camyaw=0.6|campitch=0.42|camzd=16|hud=|next=|music=|grav=9|floor=0|ex=mode%3Dsoul;screen%3Dtitle;next%3Dscenes/hub.lscene;blur%3D0.4|nextid=1

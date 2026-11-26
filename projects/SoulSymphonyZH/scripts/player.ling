@@ -1,0 +1,20 @@
+# player.ling - the player actor. The built-in controller already moves an actor tagged `player`
+# (WASD / arrows / gamepad, Space jumps, collides with `solid` boxes). These hooks add behaviour.
+
+fn player_ready(i) {
+    game_set("score", 0.0)
+}
+
+fn player_update(i, dt) {
+    # fall off the world: respawn
+    if nd_get(i, "py") > 40.0 { game_respawn(i) }
+}
+
+fn player_trigger(i, other) {
+    bind tag = nd_get(other, "tag")
+    if tag == "goal" { game_set("score", game_var("score") + 100.0) }
+}
+
+fn player_input(i, key) {
+    if key == "e" { game_say("Player", "Hello from a script hook.", 2.0) }
+}

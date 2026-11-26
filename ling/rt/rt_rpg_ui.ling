@@ -1,0 +1,659 @@
+# rt_rpg_ui.ling - the "rpg" mode's overlays: the pause menu (party, items, gear, system), shrines (rest,
+# save, retune), shops, save slots; spirit trials (call and response on the five notes, GDD 6.3); and
+# movies (PNG sequences staged in LingAnime, with captions).
+
+# ── overlay dispatch ─────────────────────────────────────────────────────────
+fn rpg_overlay_update(dt) {
+    bind o = st_get("rpg_overlay", "")
+    st_set("ro_t", st_get("ro_t", 0.0) + dt)
+    if st_get("ro_t", 0.0) < 0.1 { return 0.0 }
+    if o == "menu" { rpg_menu_update() }
+    else if o == "shrine" { rpg_shrine_update() }
+    else if o == "shop" { rpg_shop_update() }
+    else if o == "slots" { rpg_slots_update() }
+    else if o == "retune" { rpg_retune_update() }
+    return 0.0
+}
+fn rpg_overlay_draw(x, y, w, h) {
+    bind o = st_get("rpg_overlay", "")
+    if o == "" { return 0.0 }
+    g_rect_a(x, y, w, h, rpg_c("ink"), 0.45)
+    if o == "menu" { rpg_menu_draw(x, y, w, h) }
+    else if o == "shrine" { rpg_shrine_draw(x, y, w, h) }
+    else if o == "shop" { rpg_shop_draw(x, y, w, h) }
+    else if o == "slots" { rpg_slots_draw(x, y, w, h) }
+    else if o == "retune" { rpg_retune_draw(x, y, w, h) }
+    return 0.0
+}
+fn rpg_overlay(o) {
+    st_set("rpg_overlay", o)
+    st_set("ro_t", 0.0)
+    st_set("ro_sel", 0.0)
+    st_set("ro_lv", 0.0)
+}
+# up / down over n entries on ro_sel (or another key)
+fn rpg_list_nav(key, n) {
+    if n < 0.5 { return 0.0 }
+    bind s = st_get(key, 0.0)
+    if rpg_dir_pressed("up") { bind s = s - 1.0  rpg_sfx("select") }
+    if rpg_dir_pressed("down") { bind s = s + 1.0  rpg_sfx("select") }
+    if s < 0.0 { bind s = n - 1.0 }
+    if s >= n { bind s = 0.0 }
+    st_set(key, s)
+    return s
+}
+fn rpg_row(x, y, w, s, label, on, c) {
+    if on {
+        g_rrect_a(x, y, w, 32.0 * s, 6.0 * s, rpg_c("red"), 0.14)
+        g_disc(x + 14.0 * s, y + 16.0 * s, 5.0 * s, rpg_c("red"))
+    }
+    g_text(x + 28.0 * s, y + 7.0 * s, 17.0 * s, c, label)
+}
+
+# ── pause menu ───────────────────────────────────────────────────────────────
+fn rpg_menu_tabs() { return ["Party", "Items", "Gear", "System"] }
+fn rpg_menu_open() {
+    rpg_overlay("menu")
+    st_set("rm_tab", 0.0)
+    st_set("rm_member", 0.0)
+    st_set("rm_slot", 0.0)
+    st_set("rm_item", "")
+    rpg_sfx("confirm")
+}
+fn rpg_menu_close() {
+    st_set("rpg_overlay", "")
+    rpg_sfx("cancel")
+}
+fn rpg_bag(kinds) {
+    bind out = []
+    bind inv = rpg_inv_ids()
+    bind i = 0.0
+    while i < len(inv) {
+        bind it = list_get(inv, i)
+        if rpg_inv(it) > 0.0 && (len(kinds) < 0.5 || l_has(kinds, rpg_t("items", it, "kind"))) { bind out = list_push(out, it) }
+        bind i = i + 1.0
+    }
+    return out
+}
+fn rpg_gear_slots() { return ["string", "bridge", "tassel"] }
+fn rpg_menu_update() {
+    bind tab = st_get("rm_tab", 0.0)
+    bind lv = st_get("ro_lv", 0.0)
+    bind p = rpg_party()
+    if rpg_menu_key() { rpg_menu_close()  return 0.0 }
+    if lv < 0.5 {
+        if rpg_dir_pressed("left") { st_set("rm_tab", (tab + 3.0) % 4.0)  st_set("ro_sel", 0.0)  rpg_sfx("select")  return 0.0 }
+        if rpg_dir_pressed("right") { st_set("rm_tab", (tab + 1.0) % 4.0)  st_set("ro_sel", 0.0)  rpg_sfx("select")  return 0.0 }
+        if rpg_back() { rpg_menu_close()  return 0.0 }
+    }
+    if tab == 0.0 { rpg_list_nav("ro_sel", len(p)) }
+    if tab == 1.0 {
+        if lv < 0.5 {
+            bind bag = rpg_bag([])
+            bind s = rpg_list_nav("ro_sel", len(bag))
+            if rpg_ok() && len(bag) > 0.5 {
+                bind it = list_get(bag, s)
+                bind k = rpg_t("items", it, "kind")
+                if k == "use" || k == "revive" { st_set("rm_item", it)  st_set("ro_lv", 1.0)  st_set("rm_member", 0.0)  rpg_sfx("confirm") }
+                else { rpg_toast(rpg_t("items", it, "desc")) }
+            }
+        } else {
+            bind m = rpg_list_nav("rm_member", len(p))
+            if rpg_back() { st_set("ro_lv", 0.0)  rpg_sfx("cancel")  return 0.0 }
+            if rpg_ok() {
+                bind msg = rpg_use_item(st_get("rm_item", ""), list_get(p, m))
+                if msg == "" { rpg_sfx("miss")  rpg_toast("It would do nothing") } else { rpg_sfx("heal")  rpg_toast(msg) }
+                if rpg_inv(st_get("rm_item", "")) < 0.5 { st_set("ro_lv", 0.0) }
+            }
+        }
+    }
+    if tab == 2.0 {
+        if lv < 0.5 {
+            bind m = rpg_list_nav("rm_member", len(p))
+            if rpg_ok() { st_set("ro_lv", 1.0)  st_set("rm_slot", 0.0)  rpg_sfx("confirm") }
+        } else if lv < 1.5 {
+            bind sl = rpg_list_nav("rm_slot", 3.0)
+            if rpg_back() { st_set("ro_lv", 0.0)  rpg_sfx("cancel")  return 0.0 }
+            if rpg_ok() { st_set("ro_lv", 2.0)  st_set("ro_sel", 0.0)  rpg_sfx("confirm") }
+        } else {
+            bind slot = list_get(rpg_gear_slots(), st_get("rm_slot", 0.0))
+            bind opts = list_cat(["(none)"], rpg_bag([slot]))
+            bind s = rpg_list_nav("ro_sel", len(opts))
+            if rpg_back() { st_set("ro_lv", 1.0)  rpg_sfx("cancel")  return 0.0 }
+            if rpg_ok() {
+                bind it = list_get(opts, s)
+                rpg_equip(list_get(p, st_get("rm_member", 0.0)), slot, sel(it == "(none)", "", it))
+                rpg_sfx("item")
+                st_set("ro_lv", 1.0)
+            }
+        }
+    }
+    if tab == 3.0 {
+        bind s = rpg_list_nav("ro_sel", 2.0)
+        if rpg_ok() {
+            if s < 0.5 { rpg_menu_close() } else { st_set("rpg_overlay", "")  rpg_to_title() }
+        }
+    }
+    return 0.0
+}
+fn rpg_stat_line(id) {
+    return "Tone " + num_str(rpg_stat(id, "tone")) + "   Body " + num_str(rpg_stat(id, "body")) + "   Ear " + num_str(rpg_stat(id, "ear")) + "   Spirit " + num_str(rpg_stat(id, "spirit"))
+}
+fn rpg_menu_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind pw = min(w - 60.0 * s, 1040.0 * s)
+    bind ph = h - 120.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + 60.0 * s
+    rpg_panel(px, py, pw, ph, 1.0)
+    bind tabs = rpg_menu_tabs()
+    bind tab = st_get("rm_tab", 0.0)
+    bind i = 0.0
+    while i < 4.0 {
+        bind tx = px + 30.0 * s + i * 150.0 * s
+        bind on = i == tab
+        g_rrect_a(tx, py - 22.0 * s, 136.0 * s, 40.0 * s, 8.0 * s, sel(on, rpg_c("red"), rpg_c("paper2")), 1.0)
+        g_text_c(tx + 68.0 * s, py - 12.0 * s, 18.0 * s, sel(on, rpg_c("paper"), rpg_c("ink")), list_get(tabs, i))
+        bind i = i + 1.0
+    }
+    g_text_r(px + pw - 24.0 * s, py - 12.0 * s, 16.0 * s, rpg_c("paper"), num_str(rpg_gold()) + " gold    " + fmt_time(st_get("rpg_play_t", 0.0)))
+    bind cx = px + 30.0 * s
+    bind cy = py + 40.0 * s
+    bind p = rpg_party()
+    bind lv = st_get("ro_lv", 0.0)
+    if tab == 0.0 {
+        bind k = 0.0
+        while k < len(p) {
+            bind id = list_get(p, k)
+            bind ry = cy + k * 170.0 * s
+            if k == st_get("ro_sel", 0.0) { g_rrect_a(cx - 10.0 * s, ry - 8.0 * s, pw - 40.0 * s, 160.0 * s, 8.0 * s, rpg_c("red"), 0.08) }
+            bind img = rpg_portrait(rpg_t("party", id, "sprite"))
+            if img >= 0.0 { plat_image_draw(img, cx, ry, 140.0 * s, 140.0 * s) }
+            bind tx = cx + 160.0 * s
+            g_text(tx, ry, 26.0 * s, rpg_c("ink"), rpg_t("party", id, "name") + "   Lv " + num_str(rpg_pm(id, "lv")))
+            g_text(tx, ry + 36.0 * s, 16.0 * s, rpg_c("ink2"), "HP " + num_str(rpg_pm(id, "hp")) + "/" + num_str(rpg_stat(id, "hp")) + "    Breath " + num_str(rpg_pm(id, "br")) + "/" + num_str(rpg_stat(id, "breath")) + "    XP " + num_str(rpg_pm(id, "xp")) + "/" + num_str(rpg_xp_next(rpg_pm(id, "lv"))))
+            g_text(tx, ry + 60.0 * s, 16.0 * s, rpg_c("ink2"), rpg_stat_line(id))
+            bind note = rpg_pm_s(id, "note")
+            g_disc(tx + 8.0 * s, ry + 94.0 * s, 8.0 * s, rpg_note_col(note))
+            g_text(tx + 24.0 * s, ry + 85.0 * s, 16.0 * s, rpg_c("ink"), "Leads with " + rpg_note_name(note) + "   knows: " + rpg_notes_text(rpg_csv(rpg_pm_s(id, "notes"))))
+            bind gear = "Strings: " + rpg_gear_name(id, "string") + "    Bridge: " + rpg_gear_name(id, "bridge") + "    Tassel: " + rpg_gear_name(id, "tassel")
+            g_text(tx, ry + 112.0 * s, 15.0 * s, rpg_c("ink2"), gear)
+            bind k = k + 1.0
+        }
+    }
+    if tab == 1.0 {
+        bind bag = rpg_bag([])
+        if len(bag) < 0.5 { g_text(cx, cy, 18.0 * s, rpg_c("ink2"), "The bag is empty.") }
+        bind i = 0.0
+        while i < len(bag) {
+            bind it = list_get(bag, i)
+            rpg_row(cx, cy + i * 36.0 * s, pw * 0.5, s, rpg_t("items", it, "name") + "   x" + num_str(rpg_inv(it)), i == st_get("ro_sel", 0.0), rpg_c("ink"))
+            bind i = i + 1.0
+        }
+        if len(bag) > 0.5 {
+            bind it = list_get(bag, clampf(st_get("ro_sel", 0.0), 0.0, len(bag) - 1.0))
+            g_text_wrap(px + pw * 0.58, cy, pw * 0.38, 16.0 * s, rpg_c("ink2"), rpg_t("items", it, "desc"))
+        }
+        if lv > 0.5 {
+            bind k = 0.0
+            g_text(px + pw * 0.58, cy + 120.0 * s, 16.0 * s, rpg_c("red"), "Use on whom?")
+            while k < len(p) {
+                bind id = list_get(p, k)
+                rpg_row(px + pw * 0.58, cy + 150.0 * s + k * 36.0 * s, pw * 0.38, s, rpg_t("party", id, "name") + "   " + num_str(rpg_pm(id, "hp")) + "/" + num_str(rpg_stat(id, "hp")), k == st_get("rm_member", 0.0), rpg_c("ink"))
+                bind k = k + 1.0
+            }
+        }
+    }
+    if tab == 2.0 {
+        bind k = 0.0
+        while k < len(p) {
+            rpg_row(cx, cy + k * 36.0 * s, 260.0 * s, s, rpg_t("party", list_get(p, k), "name"), k == st_get("rm_member", 0.0), rpg_c("ink"))
+            bind k = k + 1.0
+        }
+        bind id = list_get(p, clampf(st_get("rm_member", 0.0), 0.0, max(0.0, len(p) - 1.0)))
+        bind gx = cx + 300.0 * s
+        bind slots = rpg_gear_slots()
+        bind j = 0.0
+        while j < 3.0 {
+            bind sl = list_get(slots, j)
+            rpg_row(gx, cy + j * 36.0 * s, 360.0 * s, s, str_upper(substr(sl, 0.0, 1.0)) + str_slice(sl, 1.0, str_len(sl) - 1.0) + ":  " + rpg_gear_name(id, sl), lv > 0.5 && j == st_get("rm_slot", 0.0), rpg_c("ink"))
+            bind j = j + 1.0
+        }
+        g_text(gx, cy + 130.0 * s, 15.0 * s, rpg_c("ink2"), rpg_stat_line(id))
+        if lv > 1.5 {
+            bind slot = list_get(slots, st_get("rm_slot", 0.0))
+            bind opts = list_cat(["(none)"], rpg_bag([slot]))
+            bind ox = gx + 400.0 * s
+            g_text(ox, cy - 4.0 * s, 15.0 * s, rpg_c("red"), "Choose " + slot)
+            bind i = 0.0
+            while i < len(opts) {
+                bind o = list_get(opts, i)
+                bind lbl = sel(o == "(none)", "(none)", rpg_t("items", o, "name"))
+                rpg_row(ox, cy + 24.0 * s + i * 36.0 * s, 260.0 * s, s, lbl, i == st_get("ro_sel", 0.0), rpg_c("ink"))
+                bind i = i + 1.0
+            }
+            bind o = list_get(opts, clampf(st_get("ro_sel", 0.0), 0.0, len(opts) - 1.0))
+            if o != "(none)" { g_text_wrap(gx, cy + 170.0 * s, 360.0 * s, 15.0 * s, rpg_c("ink2"), rpg_t("items", o, "desc")) }
+        }
+    }
+    if tab == 3.0 {
+        bind opts = ["Resume", "Quit to the title"]
+        bind i = 0.0
+        while i < 2.0 {
+            rpg_row(cx, cy + i * 40.0 * s, 360.0 * s, s, list_get(opts, i), i == st_get("ro_sel", 0.0), rpg_c("ink"))
+            bind i = i + 1.0
+        }
+        g_text_wrap(cx, cy + 110.0 * s, pw - 60.0 * s, 15.0 * s, rpg_c("ink2"), "The journey is saved at shrines. Unsaved steps since the last shrine are lost when you quit.")
+    }
+    g_text(px + 24.0 * s, py + ph - 30.0 * s, 14.0 * s, rpg_c("ink2"), "left / right: tabs     up / down: choose     E: confirm     X: back     Tab: close")
+    return 0.0
+}
+fn rpg_gear_name(id, slot) {
+    bind it = rpg_pm_s(id, "g_" + slot)
+    if it == "" { return "-" }
+    return rpg_t("items", it, "name")
+}
+
+# ── shrine ───────────────────────────────────────────────────────────────────
+fn rpg_shrine_opts() { return ["Rest", "Save the journey", "Retune", "Leave"] }
+fn rpg_shrine_open() {
+    rpg_overlay("shrine")
+    rpg_sfx("shrine")
+}
+fn rpg_shrine_update() {
+    bind s = rpg_list_nav("ro_sel", 4.0)
+    if rpg_back() || rpg_menu_key() { st_set("rpg_overlay", "")  rpg_sfx("cancel")  return 0.0 }
+    if !rpg_ok() { return 0.0 }
+    if s == 0.0 {
+        rpg_heal_all()
+        rpg_sfx("heal")
+        rpg_toast("The party rests. Body and breath return.")
+    } else if s == 1.0 {
+        rpg_overlay("slots")
+    } else if s == 2.0 {
+        rpg_overlay("retune")
+        st_set("rm_member", 0.0)
+    } else { st_set("rpg_overlay", "")  rpg_sfx("cancel") }
+    return 0.0
+}
+fn rpg_shrine_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind img = rpg_image("assets/images/bg/shrine.png")
+    if img >= 0.0 { rpg_draw_cover(img, x + w * 0.5 - 300.0 * s, y + 70.0 * s, 600.0 * s, 300.0 * s, 0.95) }
+    bind pw = 420.0 * s
+    bind ph = 4.0 * 40.0 * s + 70.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + 390.0 * s
+    rpg_panel(px, py, pw, ph, 1.0)
+    g_text_c(px + pw * 0.5, py + 14.0 * s, 20.0 * s, rpg_c("red"), "Shrine")
+    bind opts = rpg_shrine_opts()
+    bind i = 0.0
+    while i < 4.0 {
+        rpg_row(px + 20.0 * s, py + 50.0 * s + i * 40.0 * s, pw - 40.0 * s, s, list_get(opts, i), i == st_get("ro_sel", 0.0), rpg_c("ink"))
+        bind i = i + 1.0
+    }
+}
+fn rpg_slots_update() {
+    bind s = rpg_list_nav("ro_sel", 3.0)
+    if rpg_back() { rpg_overlay("shrine")  st_set("ro_sel", 1.0)  rpg_sfx("cancel")  return 0.0 }
+    if rpg_ok() {
+        if rpg_save(s + 1.0) {
+            plat_write(p_join(rpg_save_dir(), "last.txt"), num_str(s + 1.0))
+            rpg_sfx("chest")
+            rpg_toast("Saved in slot " + num_str(s + 1.0))
+        } else { rpg_toast("Could not save here") }
+        st_set("rpg_overlay", "")
+    }
+    return 0.0
+}
+fn rpg_slots_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind pw = 620.0 * s
+    bind ph = 3.0 * 56.0 * s + 80.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + (h - ph) * 0.5
+    rpg_panel(px, py, pw, ph, 1.0)
+    g_text_c(px + pw * 0.5, py + 16.0 * s, 20.0 * s, rpg_c("red"), "Save the journey")
+    bind i = 0.0
+    while i < 3.0 {
+        bind sum = rpg_slot_summary(i + 1.0)
+        bind lbl = "Slot " + num_str(i + 1.0) + "     " + sel(sum == "", "(empty)", sum)
+        rpg_row(px + 20.0 * s, py + 56.0 * s + i * 56.0 * s, pw - 40.0 * s, s, lbl, i == st_get("ro_sel", 0.0), rpg_c("ink"))
+        bind i = i + 1.0
+    }
+}
+fn rpg_retune_update() {
+    bind p = rpg_party()
+    bind lv = st_get("ro_lv", 0.0)
+    if lv < 0.5 {
+        rpg_list_nav("rm_member", len(p))
+        if rpg_back() { rpg_overlay("shrine")  st_set("ro_sel", 2.0)  rpg_sfx("cancel")  return 0.0 }
+        if rpg_ok() { st_set("ro_lv", 1.0)  st_set("ro_sel", 0.0)  rpg_sfx("confirm") }
+        return 0.0
+    }
+    bind id = list_get(p, st_get("rm_member", 0.0))
+    bind notes = rpg_csv(rpg_pm_s(id, "notes"))
+    bind s = rpg_list_nav("ro_sel", len(notes))
+    if rpg_back() { st_set("ro_lv", 0.0)  rpg_sfx("cancel")  return 0.0 }
+    if rpg_ok() && len(notes) > 0.5 {
+        rpg_pm_set(id, "note", list_get(notes, s))
+        rpg_qin(list_get(notes, s))
+        rpg_toast(rpg_t("party", id, "name") + " now leads with " + rpg_note_name(list_get(notes, s)))
+        st_set("ro_lv", 0.0)
+    }
+    return 0.0
+}
+fn rpg_retune_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind pw = 640.0 * s
+    bind ph = 330.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + (h - ph) * 0.5
+    rpg_panel(px, py, pw, ph, 1.0)
+    g_text_c(px + pw * 0.5, py + 16.0 * s, 20.0 * s, rpg_c("red"), "Retune - choose the note each member leads with")
+    bind p = rpg_party()
+    bind k = 0.0
+    while k < len(p) {
+        bind id = list_get(p, k)
+        rpg_row(px + 20.0 * s, py + 60.0 * s + k * 40.0 * s, 260.0 * s, s, rpg_t("party", id, "name") + "  (" + rpg_note_name(rpg_pm_s(id, "note")) + ")", k == st_get("rm_member", 0.0), rpg_c("ink"))
+        bind k = k + 1.0
+    }
+    if st_get("ro_lv", 0.0) > 0.5 {
+        bind id = list_get(p, st_get("rm_member", 0.0))
+        bind notes = rpg_csv(rpg_pm_s(id, "notes"))
+        bind i = 0.0
+        while i < len(notes) {
+            bind n = list_get(notes, i)
+            g_disc(px + 330.0 * s, py + 76.0 * s + i * 40.0 * s, 8.0 * s, rpg_note_col(n))
+            rpg_row(px + 340.0 * s, py + 60.0 * s + i * 40.0 * s, 260.0 * s, s, rpg_note_name(n) + "  " + rpg_note_phase(n), i == st_get("ro_sel", 0.0), rpg_c("ink"))
+            bind i = i + 1.0
+        }
+    }
+    g_text_wrap(px + 20.0 * s, py + ph - 60.0 * s, pw - 40.0 * s, 14.0 * s, rpg_c("ink2"), "The lead's note is what you hear when listening, and every member's own note is their Strike in battle.")
+}
+
+# ── shop ─────────────────────────────────────────────────────────────────────
+fn rpg_shop_open(id) {
+    rpg_overlay("shop")
+    st_set("rsh_id", id)
+    rpg_sfx("confirm")
+}
+fn rpg_shop_update() {
+    bind items = rpg_csv(rpg_t("shops", st_get("rsh_id", ""), "items"))
+    bind s = rpg_list_nav("ro_sel", len(items))
+    if rpg_back() || rpg_menu_key() { st_set("rpg_overlay", "")  rpg_sfx("cancel")  return 0.0 }
+    if rpg_ok() && len(items) > 0.5 {
+        bind it = list_get(items, s)
+        bind price = rpg_tn("items", it, "price")
+        if rpg_gold() >= price {
+            rpg_gold_add(0.0 - price)
+            rpg_inv_add(it, 1.0)
+            rpg_sfx("item")
+            rpg_toast("Bought " + rpg_t("items", it, "name"))
+        } else { rpg_sfx("miss")  rpg_toast("Not enough gold") }
+    }
+    return 0.0
+}
+fn rpg_shop_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind items = rpg_csv(rpg_t("shops", st_get("rsh_id", ""), "items"))
+    bind pw = 760.0 * s
+    bind ph = max(4.0, len(items)) * 38.0 * s + 110.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + (h - ph) * 0.5
+    rpg_panel(px, py, pw, ph, 1.0)
+    g_text(px + 24.0 * s, py + 16.0 * s, 20.0 * s, rpg_c("red"), "Wares")
+    g_text_r(px + pw - 24.0 * s, py + 16.0 * s, 18.0 * s, rpg_c("ink"), num_str(rpg_gold()) + " gold")
+    bind i = 0.0
+    while i < len(items) {
+        bind it = list_get(items, i)
+        rpg_row(px + 20.0 * s, py + 54.0 * s + i * 38.0 * s, pw * 0.5, s, rpg_t("items", it, "name") + "   " + rpg_t("items", it, "price") + "g   (have " + num_str(rpg_inv(it)) + ")", i == st_get("ro_sel", 0.0), rpg_c("ink"))
+        bind i = i + 1.0
+    }
+    if len(items) > 0.5 {
+        bind it = list_get(items, clampf(st_get("ro_sel", 0.0), 0.0, len(items) - 1.0))
+        g_text_wrap(px + pw * 0.56, py + 58.0 * s, pw * 0.4, 15.0 * s, rpg_c("ink2"), rpg_t("items", it, "desc"))
+    }
+    g_text(px + 24.0 * s, py + ph - 30.0 * s, 14.0 * s, rpg_c("ink2"), "E: buy     X: leave")
+}
+
+# ── spirit trials: call and response (GDD 6.3) ───────────────────────────────
+fn rpg_trial_start(id) {
+    rpg_tbl_load_all()
+    if rpg_t("trials", id, "phrases") == "" { rpg_toast("(no trial " + id + ")")  return false }
+    st_set("rtr_on", 1.0)
+    st_set("rtr_id", id)
+    st_set("rtr_k", 0.0)
+    st_set("rtr_field_music", st_get("rpg_music", ""))
+    rpg_music("none")
+    rpg_trial_phase("intro")
+    return true
+}
+fn rpg_trial_phrase() {
+    bind ph = str_split(rpg_t("trials", st_get("rtr_id", ""), "phrases"), ";")
+    return rpg_csv(list_get(ph, clampf(st_get("rtr_k", 0.0), 0.0, len(ph) - 1.0)))
+}
+fn rpg_trial_count() { return len(str_split(rpg_t("trials", st_get("rtr_id", ""), "phrases"), ";")) }
+fn rpg_trial_phase(p) {
+    st_set("rtr_phase", p)
+    st_set("rtr_t", 0.0)
+    st_set("rtr_i", 0.0)
+    st_set("rtr_lit", 0.0 - 1.0)
+}
+fn rpg_trial_key() {
+    # the test driver answers correctly
+    if st_get("rpg_auto_fire", 0.0) > 0.5 { return rpg_note_idx(list_get(rpg_trial_phrase(), clampf(st_get("rtr_i", 0.0), 0.0, len(rpg_trial_phrase()) - 1.0))) }
+    bind keys = ["1", "2", "3", "4", "5"]
+    bind i = 0.0
+    while i < 5.0 {
+        if key_pressed(list_get(keys, i)) { return i }
+        bind i = i + 1.0
+    }
+    if rpg_pad("a") { return 0.0 }
+    if rpg_pad("b") { return 1.0 }
+    if rpg_pad("x") { return 2.0 }
+    if rpg_pad("y") { return 3.0 }
+    if rpg_pad("rb") { return 4.0 }
+    # or: left / right to choose a stone, E to play it
+    bind c = st_get("rtr_cursor", 0.0)
+    if rpg_dir_pressed("left") { st_set("rtr_cursor", (c + 4.0) % 5.0) }
+    if rpg_dir_pressed("right") { st_set("rtr_cursor", (c + 1.0) % 5.0) }
+    if rpg_ok() { return st_get("rtr_cursor", 0.0) }
+    return 0.0 - 1.0
+}
+fn rpg_trial_update(dt) {
+    rpg_music_tick()
+    st_set("rtr_t", st_get("rtr_t", 0.0) + dt)
+    st_set("rtr_glow", max(0.0, st_get("rtr_glow", 0.0) - dt * 2.0))
+    if dlg_on() { dlg_update(dt)  return 0.0 }
+    bind p = st_get("rtr_phase", "")
+    bind t = st_get("rtr_t", 0.0)
+    bind phrase = rpg_trial_phrase()
+    if p == "intro" {
+        if t > 1.6 { rpg_trial_phase("show") }
+    } else if p == "show" {
+        # the spirit sings the phrase, one note every 0.6 s
+        bind i = st_get("rtr_i", 0.0)
+        if i < len(phrase) && t > 0.5 + i * 0.6 {
+            bind note = list_get(phrase, i)
+            rpg_sfx_p("bell_" + note, 0.8, 1.0)
+            st_set("rtr_lit", rpg_note_idx(note))
+            st_set("rtr_glow", 1.0)
+            st_set("rtr_i", i + 1.0)
+        }
+        if i >= len(phrase) && t > 0.9 + len(phrase) * 0.6 { rpg_trial_phase("answer") }
+    } else if p == "answer" {
+        bind k = rpg_trial_key()
+        if k >= 0.0 {
+            bind note = list_get(rpg_notes(), k)
+            rpg_qin(note)
+            st_set("rtr_lit", k)
+            st_set("rtr_glow", 1.0)
+            bind i = st_get("rtr_i", 0.0)
+            if note == list_get(phrase, i) {
+                st_set("rtr_i", i + 1.0)
+                if i + 1.0 >= len(phrase) { rpg_trial_phase("right") }
+            } else {
+                rpg_sfx("dissonance")
+                rpg_trial_phase("wrong")
+            }
+        }
+    } else if p == "wrong" {
+        if t > 1.4 { rpg_trial_phase("show") }
+    } else if p == "right" {
+        if t < 0.05 { rpg_sfx("harmony") }
+        if t > 1.4 {
+            st_set("rtr_k", st_get("rtr_k", 0.0) + 1.0)
+            if st_get("rtr_k", 0.0) >= rpg_trial_count() {
+                rpg_trial_phase("song")
+                bind song = rpg_t("trials", st_get("rtr_id", ""), "song")
+                if song != "" { rpg_music_once(song) }
+            } else { rpg_trial_phase("show") }
+        }
+    } else if p == "song" {
+        bind dur = st_get("rmd." + rpg_t("trials", st_get("rtr_id", ""), "song"), 6.0)
+        if t > dur + 0.5 || (t > 2.0 && rpg_ok()) { rpg_trial_finish() }
+    }
+    return 0.0
+}
+fn rpg_trial_finish() {
+    bind id = st_get("rtr_id", "")
+    st_set("rtr_on", 0.0)
+    bind flag = rpg_t("trials", id, "flag")
+    if flag != "" { rpg_flag_set(flag, 1.0) }
+    rpg_field_refresh()
+    rpg_music(st_get("rtr_field_music", ""))
+    rpg_do(rpg_t("trials", id, "done"))
+}
+fn rpg_trial_draw(x, y, w, h) {
+    bind s = h / 720.0
+    bind t = st_get("game_t", 0.0)
+    bind id = st_get("rtr_id", "")
+    bind p = st_get("rtr_phase", "")
+    g_rect(x, y, w, h, c_rgb(20.0, 18.0, 30.0))
+    # rings of sound from the spirit
+    bind k = 0.0
+    while k < 5.0 {
+        bind r = ((t * 0.4 + k * 0.2) % 1.0) * h * 0.6
+        g_ring(x + w * 0.5, y + h * 0.36, r, c_mix(rpg_c("gold"), c_rgb(20.0, 18.0, 30.0), r / (h * 0.6)))
+        bind k = k + 1.0
+    }
+    bind glow = st_get("rtr_glow", 0.0)
+    g_disc_a(x + w * 0.5, y + h * 0.36, h * 0.22 + glow * 30.0 * s, rpg_c("gold"), 0.12 + glow * 0.15)
+    rpg_draw_sprite2d(rpg_t("trials", id, "sprite"), "idle", t, x + w * 0.5, y + h * 0.62 - sin(t * 1.3) * 8.0 * s, h * 0.5, 1.0)
+    g_text_c(x + w * 0.5, y + 24.0 * s, 26.0 * s, rpg_c("gold"), rpg_t("trials", id, "name"))
+    # phrase progress
+    bind n = rpg_trial_count()
+    bind i = 0.0
+    while i < n {
+        bind c = sel(i < st_get("rtr_k", 0.0), rpg_c("gold"), rpg_c("ink2"))
+        g_disc(x + w * 0.5 + (i - (n - 1.0) * 0.5) * 26.0 * s, y + 64.0 * s, 7.0 * s, c)
+        bind i = i + 1.0
+    }
+    bind msg = ""
+    if p == "intro" { bind msg = "The spirit will sing. Answer in kind." }
+    if p == "show" { bind msg = "Listen..." }
+    if p == "answer" { bind msg = "Answer: keys 1-5 (or left / right and E)   " + num_str(st_get("rtr_i", 0.0)) + " / " + num_str(len(rpg_trial_phrase())) }
+    if p == "wrong" { bind msg = "The spirit tilts its head. Again..." }
+    if p == "right" { bind msg = "Like answers like." }
+    if p == "song" { bind msg = "The spirit answers back with its song.   (E to continue)" }
+    g_text_c(x + w * 0.5, y + h * 0.7, 20.0 * s, rpg_c("paper"), msg)
+    # the five stones
+    bind notes = rpg_notes()
+    bind i = 0.0
+    while i < 5.0 {
+        bind note = list_get(notes, i)
+        bind cx = x + w * 0.5 + (i - 2.0) * 120.0 * s
+        bind cy = y + h * 0.84
+        bind lit = st_get("rtr_lit", 0.0 - 1.0) == i
+        bind r = 40.0 * s + sel(lit, glow * 12.0 * s, 0.0)
+        g_disc_a(cx, cy, r + 6.0 * s, rpg_c("ink"), 0.6)
+        g_disc_a(cx, cy, r, rpg_note_col(note), sel(lit, 0.6 + glow * 0.4, 0.55))
+        if p == "answer" && st_get("rtr_cursor", 0.0) == i { g_ring(cx, cy, r + 10.0 * s, rpg_c("paper")) }
+        g_text_c(cx, cy - 12.0 * s, 22.0 * s, rpg_c("paper"), num_str(i + 1.0))
+        g_text_c(cx, cy + 50.0 * s, 15.0 * s, rpg_c("paper"), rpg_note_name(note))
+        bind i = i + 1.0
+    }
+}
+
+# ── movies: assets/movies/<name>/frame_00001.png ..., movie.txt (fps, frames), captions.txt ─
+fn rpg_movie_start(name, then) {
+    st_set("rmv_on", 1.0)
+    st_set("rmv_name", name)
+    st_set("rmv_then", then)
+    st_set("rmv_t", 0.0)
+    st_set("rmv_frame", 0.0 - 1.0)
+    st_set("rmv_fps", 10.0)
+    st_set("rmv_frames", 1.0)
+    st_lclear("rmc_a")
+    st_lclear("rmc_b")
+    st_lclear("rmc_txt")
+    bind lines = str_split(plat_read(game_path("assets/movies/" + name + "/movie.txt")), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        if str_starts_with(ln, "fps=") { st_set("rmv_fps", to_number(str_slice(ln, 4.0, str_len(ln) - 4.0))) }
+        if str_starts_with(ln, "frames=") { st_set("rmv_frames", to_number(str_slice(ln, 7.0, str_len(ln) - 7.0))) }
+        bind i = i + 1.0
+    }
+    bind lines = str_split(plat_read(game_path("assets/movies/" + name + "/captions.txt")), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind f = str_split(str_trim(list_get(lines, i)), "|")
+        if len(f) >= 3.0 && !str_starts_with(list_get(f, 0), "#") {
+            st_lpush("rmc_a", to_number(list_get(f, 0)))
+            st_lpush("rmc_b", to_number(list_get(f, 1)))
+            st_lpush("rmc_txt", list_get(f, 2))
+        }
+        bind i = i + 1.0
+    }
+}
+fn rpg_movie_update(dt) {
+    rpg_music_tick()
+    st_set("rmv_t", st_get("rmv_t", 0.0) + dt)
+    bind t = st_get("rmv_t", 0.0)
+    bind f = floor(t * st_get("rmv_fps", 10.0)) + 1.0
+    bind done = f > st_get("rmv_frames", 1.0)
+    if t > 0.8 && (rpg_ok() || rpg_back()) { bind done = true }
+    if done {
+        st_set("rmv_on", 0.0)
+        bind then = st_get("rmv_then", "")
+        if then != "" { rpg_do(then) }
+        return 0.0
+    }
+    if f != st_get("rmv_frame", 0.0 - 1.0) {
+        st_set("rmv_frame", f)
+        bind path = game_path("assets/movies/" + st_get("rmv_name", "") + "/frame_" + rpg_pad5(f) + ".png")
+        bind img = st_get("rmv_img", 0.0 - 1.0)
+        if img < 0.0 { st_set("rmv_img", plat_image_load(path)) } else { plat_image_replace(img, path) }
+    }
+    return 0.0
+}
+fn rpg_pad5(n) {
+    bind s = num_str(n)
+    while str_len(s) < 5.0 { bind s = "0" + s }
+    return s
+}
+fn rpg_movie_draw(x, y, w, h) {
+    bind s = h / 720.0
+    g_rect(x, y, w, h, c_rgb(0.0, 0.0, 0.0))
+    bind img = st_get("rmv_img", 0.0 - 1.0)
+    # letterboxed 16:9
+    bind mw = w
+    bind mh = w * 9.0 / 16.0
+    if mh > h { bind mh = h  bind mw = h * 16.0 / 9.0 }
+    if img >= 0.0 { plat_image_draw(img, x + (w - mw) * 0.5, y + (h - mh) * 0.5, mw, mh) }
+    bind t = st_get("rmv_t", 0.0)
+    bind i = 0.0
+    while i < st_llen("rmc_a") {
+        if t >= st_lget("rmc_a", i) && t < st_lget("rmc_b", i) {
+            bind txt = st_lget("rmc_txt", i)
+            bind a = clampf(min((t - st_lget("rmc_a", i)) * 3.0, (st_lget("rmc_b", i) - t) * 3.0), 0.0, 1.0)
+            bind tw = g_text_w(22.0 * s, txt) + 50.0 * s
+            g_rrect_a(x + (w - tw) * 0.5, y + h - 96.0 * s, tw, 44.0 * s, 8.0 * s, c_rgb(0.0, 0.0, 0.0), 0.6 * a)
+            g_text_c(x + w * 0.5, y + h - 86.0 * s, 22.0 * s, c_mix(c_rgb(0.0, 0.0, 0.0), rpg_c("paper"), a), txt)
+        }
+        bind i = i + 1.0
+    }
+    if t > 0.8 { g_text_r(x + w - 20.0 * s, y + h - 26.0 * s, 13.0 * s, c_rgb(150.0, 150.0, 150.0), "E / Space: skip") }
+}

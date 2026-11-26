@@ -1,0 +1,13 @@
+# LingDev project
+name=LingLingRevolution
+title=LingLingRevolution
+version=0.1.0
+author=Ling Lin
+start=scenes/rhythm.lscene
+window=1920x1080
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/rhythm.lscene

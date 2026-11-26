@@ -1,0 +1,795 @@
+# rt_rpg_bat.ling - turn-based resonance battles for the "rpg" mode (GDD 6.2), drawn over the field.
+#
+# Every action lands on the battle music's beat grid: press on the beat for a Resonant hit (x1.5), and on
+# the beat while an enemy strikes to block (x0.5). Every enemy is tuned to one of the five notes:
+#   own note        -> Sympathy: like answers like, the enemy is stunned for a turn
+#   generating note -> x1.5 (wood > fire > earth > metal > water > wood)
+#   two different party notes in one round -> Harmony: a chord that strikes every enemy
+#   the same note three times running      -> Dissonance: the party's aim wavers for two actions
+#   Silence (skip)  -> breath back, and the next action is always Resonant
+# Enemy brains are behaviour trees from data/enemies.txt (bt_build); facts: hp_low, party_low,
+# player_dissonant, turn.
+
+fn bat_on() { return st_get("rb_on", 0.0) > 0.5 }
+fn bat_lists() { return ["be_id", "be_hp", "be_max", "be_stun", "be_alive", "be_anim", "be_at", "be_bt", "be_fade", "bpp_x", "bpp_y", "bpp_t", "bpp_txt", "bpp_c", "rb_eq"] }
+
+# ── start / end ──────────────────────────────────────────────────────────────
+fn bat_start(troop) {
+    rpg_tbl_load_all()
+    if rpg_t("troops", troop, "enemies") == "" {
+        rpg_toast("(no troop " + troop + ")")
+        return false
+    }
+    bind keys = bat_lists()
+    bind i = 0.0
+    while i < len(keys) {
+        st_lclear(list_get(keys, i))
+        bind i = i + 1.0
+    }
+    st_set("rb_on", 1.0)
+    st_set("rb_troop", troop)
+    st_set("rb_field_music", st_get("rpg_music", ""))
+    st_set("rb_bg", rpg_image("assets/images/bg/" + rpg_t("troops", troop, "bg") + ".png"))
+    bind ens = rpg_csv(rpg_t("troops", troop, "enemies"))
+    bind i = 0.0
+    while i < len(ens) {
+        bind id = list_get(ens, i)
+        st_lpush("be_id", id)
+        st_lpush("be_hp", rpg_tn("enemies", id, "hp"))
+        st_lpush("be_max", rpg_tn("enemies", id, "hp"))
+        st_lpush("be_stun", 0.0)
+        st_lpush("be_alive", 1.0)
+        st_lpush("be_anim", "idle")
+        st_lpush("be_at", rand() * 2.0)
+        st_lpush("be_fade", 1.0)
+        bind ai = rpg_t("enemies", id, "ai")
+        bind h = 0.0 - 1.0
+        if ai != "" { bind h = plat_bt_build(ai) }
+        st_lpush("be_bt", h)
+        bind i = i + 1.0
+    }
+    bind p = rpg_party()
+    bind i = 0.0
+    while i < len(p) {
+        bind id = list_get(p, i)
+        st_set("bp_anim." + id, "idle")
+        st_set("bp_at." + id, rand())
+        st_set("bp_res." + id, 0.0)
+        st_set("bp_guard." + id, 0.0)
+        st_set("bp_mute." + id, 0.0)
+        bind i = i + 1.0
+    }
+    st_set("rb_round_notes", [])
+    st_set("rb_round_who", [])
+    st_set("rb_hist", [])
+    st_set("rb_disso", 0.0)
+    st_set("rb_turn", 1.0)
+    st_set("rb_harmony", 0.0)
+    st_set("rb_target", bat_first_alive())
+    st_set("rb_banner", "")
+    st_set("rb_msg", "")
+    st_set("rb_result", [])
+    rpg_sfx("encounter")
+    bind m = rpg_t("troops", troop, "music")
+    rpg_music(sel(m == "", "battle", m))
+    bat_phase("intro")
+    return true
+}
+fn bat_end(result) {
+    st_set("rb_on", 0.0)
+    bind troop = st_get("rb_troop", "")
+    rpg_music(st_get("rb_field_music", ""))
+    if result == "win" {
+        bind ff = st_get("rb_foe_flag", "")
+        if ff != "" { rpg_flag_set(ff, 1.0) }
+        st_set("rb_foe_flag", "")
+        rpg_field_refresh()
+        bind w = rpg_t("troops", troop, "win")
+        if w != "" { rpg_do(w) }
+    } else {
+        st_set("rb_foe_flag", "")
+        # a moment of grace before field foes can touch you again
+        st_set("rpg_grace", 2.5)
+    }
+}
+fn bat_phase(ph) {
+    st_set("rb_phase", ph)
+    st_set("rb_pt", 0.0)
+}
+fn bat_banner(txt, c) {
+    st_set("rb_banner", txt)
+    st_set("rb_banner_c", c)
+    st_set("rb_banner_t", 0.0)
+}
+fn bat_pop(x, y, txt, c) {
+    st_lpush("bpp_x", x)
+    st_lpush("bpp_y", y)
+    st_lpush("bpp_t", 0.0)
+    st_lpush("bpp_txt", txt)
+    st_lpush("bpp_c", c)
+}
+
+# ── who is who ───────────────────────────────────────────────────────────────
+fn bat_first_alive() {
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        if st_lget("be_alive", i) > 0.5 { return i }
+        bind i = i + 1.0
+    }
+    return 0.0 - 1.0
+}
+fn bat_enemies_left() {
+    bind n = 0.0
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        if st_lget("be_alive", i) > 0.5 { bind n = n + 1.0 }
+        bind i = i + 1.0
+    }
+    return n
+}
+fn bat_up(id) { return rpg_pm(id, "hp") > 0.0 }
+fn bat_party_up() {
+    bind p = rpg_party()
+    bind n = 0.0
+    bind i = 0.0
+    while i < len(p) {
+        if bat_up(list_get(p, i)) { bind n = n + 1.0 }
+        bind i = i + 1.0
+    }
+    return n
+}
+# the next party member (from index k) able to act, or -1
+fn bat_next_actor(k) {
+    bind p = rpg_party()
+    bind i = k
+    while i < len(p) {
+        if bat_up(list_get(p, i)) { return i }
+        bind i = i + 1.0
+    }
+    return 0.0 - 1.0
+}
+fn bat_actor() { return list_get(rpg_party(), clampf(st_get("rb_actor", 0.0), 0.0, max(0.0, len(rpg_party()) - 1.0))) }
+
+# screen positions (relative to the battle rectangle; set each frame by bat_draw)
+fn bat_ex(i) {
+    bind n = st_llen("be_id")
+    bind w = st_get("rb_w", 1280.0)
+    bind span = min(0.36, 0.12 * n)
+    bind f = sel(n > 1.0, i / (n - 1.0), 0.5)
+    return st_get("rb_x", 0.0) + w * (0.7 - span * 0.5 + span * f)
+}
+fn bat_ey(i) { return st_get("rb_y", 0.0) + st_get("rb_h", 720.0) * (0.64 + (i % 2.0) * 0.06) }
+fn bat_px(k) { return st_get("rb_x", 0.0) + st_get("rb_w", 1280.0) * (0.31 + k * 0.1) }
+fn bat_py(k) { return st_get("rb_y", 0.0) + st_get("rb_h", 720.0) * (0.66 + (k % 2.0) * 0.06) }
+fn bat_esize(i) {
+    bind sz = rpg_tn("enemies", st_lget("be_id", i), "size")
+    if sz <= 0.0 { bind sz = 1.0 }
+    return st_get("rb_h", 720.0) * 0.3 * sz
+}
+
+# ── the beat ─────────────────────────────────────────────────────────────────
+fn bat_next_beat(lead) {
+    bind bl = rpg_beat_len()
+    bind to = (1.0 - rpg_beat_phase()) * bl
+    while to < lead { bind to = to + bl }
+    return st_get("game_t", 0.0) + to
+}
+fn bat_window(id) { return 0.075 + rpg_stat(id, "ear") * 0.004 }
+fn bat_aim_begin(id, next) {
+    st_set("rb_aim_at", bat_next_beat(rpg_beat_len() * 1.2))
+    st_set("rb_aim_from", st_get("game_t", 0.0))
+    st_set("rb_aim_win", bat_window(id))
+    st_set("rb_aim_grade", "")
+    bat_phase(next)
+}
+# "" while waiting; then "resonant", "early" or "normal"
+fn bat_aim_judge() {
+    bind now = st_get("game_t", 0.0)
+    bind at = st_get("rb_aim_at", 0.0)
+    bind win = st_get("rb_aim_win", 0.08)
+    if st_get("rb_aim_grade", "") != "" { return st_get("rb_aim_grade", "") }
+    if rpg_ok() {
+        if abs(now - at) <= win { st_set("rb_aim_grade", "resonant") }
+        else if now < at - win { st_set("rb_aim_grade", "early") }
+        else { st_set("rb_aim_grade", "normal") }
+        return st_get("rb_aim_grade", "")
+    }
+    if now > at + win { st_set("rb_aim_grade", "normal") }
+    return st_get("rb_aim_grade", "")
+}
+
+# ── update ───────────────────────────────────────────────────────────────────
+fn bat_update(dt) {
+    st_set("rb_pt", st_get("rb_pt", 0.0) + dt)
+    st_set("rb_banner_t", st_get("rb_banner_t", 0.0) + dt)
+    bind i = st_llen("bpp_t") - 1.0
+    while i >= 0.0 {
+        st_lset("bpp_t", i, st_lget("bpp_t", i) + dt)
+        if st_lget("bpp_t", i) > 1.3 {
+            st_ldel("bpp_x", i)  st_ldel("bpp_y", i)  st_ldel("bpp_t", i)  st_ldel("bpp_txt", i)  st_ldel("bpp_c", i)
+        }
+        bind i = i - 1.0
+    }
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        if st_lget("be_alive", i) < 0.5 { st_lset("be_fade", i, max(0.0, st_lget("be_fade", i) - dt * 1.5)) }
+        bind i = i + 1.0
+    }
+    bind ph = st_get("rb_phase", "")
+    bind pt = st_get("rb_pt", 0.0)
+    if ph == "intro" {
+        if pt > 1.2 || (pt > 0.3 && rpg_ok()) { bat_round_start() }
+    } else if ph == "cmd" { bat_cmd_update() }
+    else if ph == "aim" {
+        bind g = bat_aim_judge()
+        if g != "" && st_get("game_t", 0.0) >= st_get("rb_aim_at", 0.0) - 0.02 { bat_resolve(g) }
+    } else if ph == "after" {
+        if pt > 0.75 { bat_after_action() }
+    } else if ph == "harmony" {
+        if pt > 0.6 && st_get("rb_harmony_hit", 0.0) < 0.5 { bat_harmony_hit() }
+        if pt > 1.4 { bat_after_action2() }
+    } else if ph == "enemy" { bat_enemy_next() }
+    else if ph == "enemy_aim" {
+        bind g = bat_aim_judge()
+        if g != "" && st_get("game_t", 0.0) >= st_get("rb_aim_at", 0.0) - 0.02 { bat_enemy_hit(g == "resonant") }
+    } else if ph == "enemy_after" {
+        if pt > 0.7 {
+            if bat_party_up() < 0.5 { bat_lose() } else { bat_phase("enemy") }
+        }
+    } else if ph == "win" {
+        if pt > 1.0 && rpg_ok() { rpg_sfx("confirm")  bat_end("win") }
+    } else if ph == "lose" { bat_lose_update() }
+    else if ph == "flee" {
+        if pt > 1.0 { bat_end("flee") }
+    }
+    return 0.0
+}
+fn bat_round_start() {
+    st_set("rb_round_notes", [])
+    st_set("rb_round_who", [])
+    st_set("rb_harmony", 0.0)
+    bind k = bat_next_actor(0.0)
+    if k < 0.0 { bat_lose()  return 0.0 }
+    bat_actor_begin(k)
+}
+fn bat_actor_begin(k) {
+    st_set("rb_actor", k)
+    st_set("rb_menu", "main")
+    st_set("rb_sel", 0.0)
+    bind id = bat_actor()
+    st_set("bp_guard." + id, 0.0)
+    if st_lget("be_alive", st_get("rb_target", 0.0)) < 0.5 { st_set("rb_target", bat_first_alive()) }
+    bat_phase("cmd")
+}
+
+# ── command menus ────────────────────────────────────────────────────────────
+fn bat_main_opts() { return ["Strike", "Notes", "Arts", "Items", "Silence", "Flee"] }
+fn bat_menu_opts() {
+    bind m = st_get("rb_menu", "main")
+    bind id = bat_actor()
+    if m == "main" { return bat_main_opts() }
+    if m == "notes" { return rpg_csv(rpg_pm_s(id, "notes")) }
+    if m == "arts" { return rpg_csv(rpg_t("party", id, "skills")) }
+    if m == "items" {
+        bind out = []
+        bind inv = rpg_inv_ids()
+        bind i = 0.0
+        while i < len(inv) {
+            bind it = list_get(inv, i)
+            if rpg_inv(it) > 0.0 && (rpg_t("items", it, "kind") == "use" || rpg_t("items", it, "kind") == "revive") { bind out = list_push(out, it) }
+            bind i = i + 1.0
+        }
+        return out
+    }
+    if m == "ally" { return rpg_party() }
+    return []
+}
+fn bat_cmd_update() {
+    bind m = st_get("rb_menu", "main")
+    bind id = bat_actor()
+    if m == "target" {
+        bind t = st_get("rb_target", 0.0)
+        if rpg_dir_pressed("left") || rpg_dir_pressed("up") { bind t = bat_step_target(t, 0.0 - 1.0)  rpg_sfx("select") }
+        if rpg_dir_pressed("right") || rpg_dir_pressed("down") { bind t = bat_step_target(t, 1.0)  rpg_sfx("select") }
+        st_set("rb_target", t)
+        if rpg_back() { st_set("rb_menu", st_get("rb_menu_from", "main"))  rpg_sfx("cancel")  return 0.0 }
+        if rpg_ok() && st_get("rb_pt", 0.0) > 0.1 { rpg_sfx("confirm")  bat_commit() }
+        return 0.0
+    }
+    bind opts = bat_menu_opts()
+    bind s = st_get("rb_sel", 0.0)
+    if len(opts) > 0.5 {
+        if rpg_dir_pressed("up") { bind s = s - 1.0  rpg_sfx("select") }
+        if rpg_dir_pressed("down") { bind s = s + 1.0  rpg_sfx("select") }
+        if s < 0.0 { bind s = len(opts) - 1.0 }
+        if s >= len(opts) { bind s = 0.0 }
+        st_set("rb_sel", s)
+    }
+    if rpg_back() && m != "main" {
+        st_set("rb_menu", sel(m == "ally", st_get("rb_menu_from", "main"), "main"))
+        st_set("rb_sel", 0.0)
+        rpg_sfx("cancel")
+        return 0.0
+    }
+    if !rpg_ok() || st_get("rb_pt", 0.0) < 0.12 || len(opts) < 0.5 { return 0.0 }
+    bind pick = list_get(opts, s)
+    if m == "main" {
+        if pick == "Strike" { bind ok = bat_choose("strike", rpg_pm_s(id, "note"), "") }
+        else if pick == "Notes" {
+            if st_get("bp_mute." + id, 0.0) > 0.5 { bat_banner("Muted - no notes this turn", rpg_c("ink2"))  rpg_sfx("miss")  return 0.0 }
+            st_set("rb_menu", "notes")  st_set("rb_sel", 0.0)  rpg_sfx("confirm")
+        }
+        else if pick == "Arts" {
+            if st_get("bp_mute." + id, 0.0) > 0.5 { bat_banner("Muted - no arts this turn", rpg_c("ink2"))  rpg_sfx("miss")  return 0.0 }
+            st_set("rb_menu", "arts")  st_set("rb_sel", 0.0)  rpg_sfx("confirm")
+        }
+        else if pick == "Items" { st_set("rb_menu", "items")  st_set("rb_sel", 0.0)  rpg_sfx("confirm") }
+        else if pick == "Silence" { rpg_sfx("confirm")  bat_silence() }
+        else if pick == "Flee" { rpg_sfx("confirm")  bat_flee() }
+        return 0.0
+    }
+    if m == "notes" {
+        if rpg_pm(id, "br") < 3.0 && pick != rpg_pm_s(id, "note") { bat_banner("Not enough breath", rpg_c("br"))  rpg_sfx("miss")  return 0.0 }
+        bat_choose("note", pick, "")
+        return 0.0
+    }
+    if m == "arts" {
+        if rpg_pm(id, "br") < rpg_tn("skills", pick, "cost") { bat_banner("Not enough breath", rpg_c("br"))  rpg_sfx("miss")  return 0.0 }
+        bat_choose("art", "", pick)
+        return 0.0
+    }
+    if m == "items" {
+        st_set("rb_pitem", pick)
+        st_set("rb_pkind", "item")
+        st_set("rb_menu_from", "items")
+        st_set("rb_menu", "ally")
+        st_set("rb_sel", 0.0)
+        rpg_sfx("confirm")
+        return 0.0
+    }
+    if m == "ally" {
+        st_set("rb_pally", pick)
+        rpg_sfx("confirm")
+        bat_commit()
+    }
+    return 0.0
+}
+fn bat_step_target(t, d) {
+    bind n = st_llen("be_id")
+    bind k = t
+    bind i = 0.0
+    while i < n {
+        bind k = k + d
+        if k < 0.0 { bind k = n - 1.0 }
+        if k >= n { bind k = 0.0 }
+        if st_lget("be_alive", k) > 0.5 { return k }
+        bind i = i + 1.0
+    }
+    return t
+}
+# strike / note / art: decide whether a target is needed
+fn bat_choose(kind, note, art) {
+    st_set("rb_pkind", kind)
+    st_set("rb_pnote", note)
+    st_set("rb_part", art)
+    rpg_sfx("confirm")
+    st_set("rb_menu_from", st_get("rb_menu", "main"))
+    if kind == "art" {
+        bind tg = rpg_t("skills", art, "target")
+        if tg == "ally" { st_set("rb_menu", "ally")  st_set("rb_sel", 0.0)  return 0.0 }
+        if tg == "all" || tg == "party" || tg == "self" { bat_commit()  return 0.0 }
+    }
+    st_set("rb_menu", "target")
+    st_set("rb_pt", 0.0)
+    return 0.0
+}
+fn bat_commit() {
+    bind id = bat_actor()
+    bind kind = st_get("rb_pkind", "strike")
+    st_set("rb_menu", "none")
+    if kind == "item" {
+        bind msg = rpg_use_item(st_get("rb_pitem", ""), st_get("rb_pally", id))
+        if msg == "" { bat_banner("It would do nothing", rpg_c("ink2"))  st_set("rb_menu", "items")  return 0.0 }
+        rpg_sfx("heal")
+        bind k = l_index(rpg_party(), st_get("rb_pally", id))
+        bat_pop(bat_px(k), bat_py(k) - st_get("rb_h", 720.0) * 0.3, "+", rpg_c("green"))
+        st_set("rb_msg", msg)
+        bat_phase("after")
+        return 0.0
+    }
+    # silence charged resonance: no timing needed
+    if st_get("bp_res." + id, 0.0) > 0.5 {
+        st_set("bp_res." + id, 0.0)
+        st_set("rb_aim_grade", "resonant")
+        st_set("rb_aim_at", st_get("game_t", 0.0) + 0.25)
+        bat_phase("aim")
+        return 0.0
+    }
+    bat_aim_begin(id, "aim")
+}
+fn bat_silence() {
+    bind id = bat_actor()
+    rpg_heal(id, 0.0, max(2.0, floor(rpg_stat(id, "breath") * 0.3)))
+    st_set("bp_res." + id, 1.0)
+    st_set("bp_guard." + id, 1.0)
+    rpg_sfx("silence")
+    bat_banner("Silence - the great sound is faint", rpg_c("ink2"))
+    st_set("rb_msg", rpg_t("party", id, "name") + " listens. Breath returns; the next note will resonate.")
+    bat_phase("after")
+}
+fn bat_flee() {
+    if rpg_t("troops", st_get("rb_troop", ""), "flee") == "no" {
+        bat_banner("There is no escape from this one", rpg_c("red"))
+        st_set("rb_menu", "main")
+        return 0.0
+    }
+    if rand() < 0.65 {
+        rpg_sfx("flee")
+        bat_banner("Slipped away", rpg_c("ink2"))
+        bat_phase("flee")
+    } else {
+        rpg_sfx("miss")
+        bat_banner("Couldn't get away!", rpg_c("red"))
+        bat_phase("after")
+    }
+    return 0.0
+}
+
+# ── resolving a party action ─────────────────────────────────────────────────
+fn bat_resolve(grade) {
+    bind id = bat_actor()
+    bind kind = st_get("rb_pkind", "strike")
+    bind k = st_get("rb_actor", 0.0)
+    st_set("bp_anim." + id, "attack")
+    st_set("bp_at." + id, 0.0)
+    bind res = grade == "resonant"
+    if res { rpg_sfx("resonant")  bat_banner("Resonant!", rpg_c("gold")) }
+    if grade == "early" { bat_pop(bat_px(k), bat_py(k) - st_get("rb_h", 720.0) * 0.36, "early", rpg_c("ink2")) }
+    if kind == "art" {
+        bind art = st_get("rb_part", "")
+        bind sk = rpg_t("skills", art, "kind")
+        rpg_pm_set(id, "br", rpg_pm(id, "br") - rpg_tn("skills", art, "cost"))
+        bind note = rpg_t("skills", art, "note")
+        if note == "lead" || note == "" { bind note = rpg_pm_s(id, "note") }
+        bind pw = rpg_tn("skills", art, "power")
+        if sk == "heal" || sk == "healall" {
+            bind amt = floor((rpg_stat(id, "spirit") * pw + 6.0) * sel(res, 1.5, 1.0))
+            bind p = rpg_party()
+            bind i = 0.0
+            while i < len(p) {
+                bind m = list_get(p, i)
+                if bat_up(m) && (sk == "healall" || m == st_get("rb_pally", id)) {
+                    rpg_heal(m, amt, 0.0)
+                    bat_pop(bat_px(i), bat_py(i) - st_get("rb_h", 720.0) * 0.3, "+" + num_str(amt), rpg_c("green"))
+                }
+                bind i = i + 1.0
+            }
+            rpg_sfx("heal")
+            st_set("rb_msg", rpg_t("party", id, "name") + " plays " + rpg_t("skills", art, "name") + ".")
+            bat_note_played(id, note)
+        } else if sk == "shield" {
+            bind p = rpg_party()
+            bind i = 0.0
+            while i < len(p) {
+                st_set("bp_guard." + list_get(p, i), sel(res, 2.0, 1.0))
+                bind i = i + 1.0
+            }
+            rpg_sfx("stun")
+            st_set("rb_msg", rpg_t("skills", art, "name") + ": the party is shielded" + sel(res, " (strongly).", "."))
+            bat_note_played(id, note)
+        } else if sk == "all" {
+            bind i = 0.0
+            while i < st_llen("be_id") {
+                if st_lget("be_alive", i) > 0.5 { bat_hit_enemy(id, i, note, pw * 0.75, res) }
+                bind i = i + 1.0
+            }
+            st_set("rb_msg", rpg_t("party", id, "name") + " plays " + rpg_t("skills", art, "name") + ".")
+            bat_note_played(id, note)
+        } else {
+            bat_hit_enemy(id, st_get("rb_target", 0.0), note, pw, res)
+            st_set("rb_msg", rpg_t("party", id, "name") + " plays " + rpg_t("skills", art, "name") + ".")
+            bat_note_played(id, note)
+        }
+    } else {
+        bind note = st_get("rb_pnote", rpg_pm_s(id, "note"))
+        if kind == "note" && note != rpg_pm_s(id, "note") { rpg_pm_set(id, "br", rpg_pm(id, "br") - 3.0) }
+        bat_hit_enemy(id, st_get("rb_target", 0.0), note, 1.0, res)
+        st_set("rb_msg", rpg_t("party", id, "name") + " strikes " + rpg_note_name(note) + ".")
+        bat_note_played(id, note)
+    }
+    bat_phase("after")
+}
+fn bat_hit_enemy(id, i, note, power, res) {
+    if i < 0.0 || i >= st_llen("be_id") { return 0.0 }
+    if st_lget("be_alive", i) < 0.5 { return 0.0 }
+    bind eid = st_lget("be_id", i)
+    bind ex = bat_ex(i)
+    bind ey = bat_ey(i) - bat_esize(i)
+    rpg_qin(note)
+    # dissonance: the aim wavers
+    if st_get("rb_disso", 0.0) > 0.0 && rand() < 0.35 {
+        rpg_sfx("miss")
+        bat_pop(ex, ey, "miss", rpg_c("ink2"))
+        return 0.0
+    }
+    bind en = rpg_t("enemies", eid, "note")
+    bind dmg = rpg_stat(id, "tone") * power * (0.9 + rand() * 0.2) - rpg_tn("enemies", eid, "body") * 0.5
+    if res { bind dmg = dmg * 1.5 }
+    if note == rpg_note_gen(en) {
+        bind dmg = dmg * 1.5
+        bat_pop(ex, ey - 34.0, rpg_note_phase(note) + " feeds " + rpg_note_phase(en), rpg_note_col(note))
+    }
+    bind dmg = max(1.0, floor(dmg))
+    # big ones (size 1.5 and up) only ring in sympathy when struck on the beat
+    if note == en && (res || rpg_tn("enemies", eid, "size") < 1.5) {
+        st_lset("be_stun", i, 1.0)
+        rpg_sfx("stun")
+        bat_banner("Sympathy - like answers like", rpg_note_col(note))
+    }
+    bat_damage_enemy(i, dmg, sel(res, rpg_c("gold"), rpg_c("white")))
+    return dmg
+}
+fn bat_damage_enemy(i, dmg, c) {
+    bind hp = max(0.0, st_lget("be_hp", i) - dmg)
+    st_lset("be_hp", i, hp)
+    st_lset("be_anim", i, "hurt")
+    st_lset("be_at", i, 0.0)
+    rpg_sfx_p("hit", 0.7, 0.9 + rand() * 0.2)
+    bat_pop(bat_ex(i), bat_ey(i) - bat_esize(i) * 0.6, num_str(dmg), c)
+    if hp <= 0.0 { st_lset("be_alive", i, 0.0) }
+}
+# harmony and dissonance bookkeeping
+fn bat_note_played(id, note) {
+    bind notes = st_get("rb_round_notes", [])
+    bind who = st_get("rb_round_who", [])
+    # a different note from another member this round: harmony
+    st_set("rb_harmony_pending", 0.0)
+    bind i = 0.0
+    while i < len(notes) {
+        if list_get(notes, i) != note && list_get(who, i) != id && st_get("rb_harmony", 0.0) < 0.5 {
+            st_set("rb_harmony_pending", 1.0)
+            st_set("rb_harmony_a", list_get(who, i))
+            st_set("rb_harmony_na", list_get(notes, i))
+            st_set("rb_harmony_b", id)
+            st_set("rb_harmony_nb", note)
+        }
+        bind i = i + 1.0
+    }
+    st_set("rb_round_notes", list_push(notes, note))
+    st_set("rb_round_who", list_push(who, id))
+    if st_get("rb_disso", 0.0) > 0.0 { st_set("rb_disso", st_get("rb_disso", 0.0) - 1.0) }
+    bind h = list_push(st_get("rb_hist", []), note)
+    if len(h) > 3.0 { bind h = [list_get(h, len(h) - 3.0), list_get(h, len(h) - 2.0), list_get(h, len(h) - 1.0)] }
+    st_set("rb_hist", h)
+    if len(h) >= 3.0 && list_get(h, 0) == list_get(h, 1) && list_get(h, 1) == list_get(h, 2) {
+        st_set("rb_disso", 2.0)
+        st_set("rb_hist", [])
+        rpg_sfx("dissonance")
+        bat_banner("Dissonance - the same note again and again", rpg_c("red"))
+    }
+}
+fn bat_after_action() {
+    if st_get("rb_harmony_pending", 0.0) > 0.5 && bat_enemies_left() > 0.5 {
+        st_set("rb_harmony_pending", 0.0)
+        st_set("rb_harmony", 1.0)
+        st_set("rb_harmony_hit", 0.0)
+        rpg_sfx("harmony")
+        bat_banner("Harmony  -  " + rpg_note_name(st_get("rb_harmony_na", "")) + " + " + rpg_note_name(st_get("rb_harmony_nb", "")), rpg_c("gold"))
+        bat_phase("harmony")
+        return 0.0
+    }
+    bat_after_action2()
+}
+fn bat_harmony_hit() {
+    st_set("rb_harmony_hit", 1.0)
+    bind a = st_get("rb_harmony_a", "")
+    bind b = st_get("rb_harmony_b", "")
+    bind base = (rpg_stat(a, "tone") + rpg_stat(b, "tone")) * 0.55
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        if st_lget("be_alive", i) > 0.5 {
+            bind dmg = max(1.0, floor(base * (0.9 + rand() * 0.2) - rpg_tn("enemies", st_lget("be_id", i), "body") * 0.3))
+            bat_damage_enemy(i, dmg, rpg_c("gold"))
+        }
+        bind i = i + 1.0
+    }
+}
+fn bat_after_action2() {
+    if bat_enemies_left() < 0.5 { bat_win()  return 0.0 }
+    bind k = bat_next_actor(st_get("rb_actor", 0.0) + 1.0)
+    if k >= 0.0 { bat_actor_begin(k)  return 0.0 }
+    # the enemies' turn
+    st_lclear("rb_eq")
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        if st_lget("be_alive", i) > 0.5 { st_lpush("rb_eq", i) }
+        bind i = i + 1.0
+    }
+    bind p = rpg_party()
+    bind i = 0.0
+    while i < len(p) {
+        st_set("bp_mute." + list_get(p, i), 0.0)
+        bind i = i + 1.0
+    }
+    bat_phase("enemy")
+}
+
+# ── the enemies' turn ────────────────────────────────────────────────────────
+fn bat_enemy_next() {
+    if st_llen("rb_eq") < 0.5 {
+        st_set("rb_turn", st_get("rb_turn", 1.0) + 1.0)
+        bat_round_start()
+        return 0.0
+    }
+    bind i = st_lget("rb_eq", 0.0)
+    st_ldel("rb_eq", 0.0)
+    if st_lget("be_alive", i) < 0.5 { return 0.0 }
+    bind eid = st_lget("be_id", i)
+    if st_lget("be_stun", i) > 0.5 {
+        st_lset("be_stun", i, 0.0)
+        bat_pop(bat_ex(i), bat_ey(i) - bat_esize(i), "stunned", rpg_c("ink2"))
+        st_set("rb_msg", rpg_t("enemies", eid, "name") + " is still ringing from sympathy.")
+        bat_phase("enemy_after")
+        return 0.0
+    }
+    bind act = bat_enemy_brain(i)
+    st_set("rb_eact", act)
+    st_set("rb_ecur", i)
+    if act == "flee" {
+        st_lset("be_alive", i, 0.0)
+        st_set("rb_msg", rpg_t("enemies", eid, "name") + " flees into the dark.")
+        rpg_sfx("flee")
+        bat_phase("enemy_after")
+        return 0.0
+    }
+    if act == "heal" {
+        bind amt = floor(st_lget("be_max", i) * 0.25)
+        st_lset("be_hp", i, min(st_lget("be_max", i), st_lget("be_hp", i) + amt))
+        bat_pop(bat_ex(i), bat_ey(i) - bat_esize(i), "+" + num_str(amt), rpg_c("green"))
+        rpg_sfx("heal")
+        st_set("rb_msg", rpg_t("enemies", eid, "name") + " hums itself back together.")
+        bat_phase("enemy_after")
+        return 0.0
+    }
+    # a target: punish goes for whoever is weakest, everything else is random
+    bind p = rpg_party()
+    bind cands = []
+    bind j = 0.0
+    while j < len(p) {
+        if bat_up(list_get(p, j)) { bind cands = list_push(cands, j) }
+        bind j = j + 1.0
+    }
+    if len(cands) < 0.5 { bat_lose()  return 0.0 }
+    bind tk = list_get(cands, floor(rand() * len(cands) * 0.999))
+    if act == "punish" {
+        bind lo = 99999.0
+        bind j = 0.0
+        while j < len(cands) {
+            bind hp = rpg_pm(list_get(p, list_get(cands, j)), "hp")
+            if hp < lo { bind lo = hp  bind tk = list_get(cands, j) }
+            bind j = j + 1.0
+        }
+    }
+    st_set("rb_etarget", tk)
+    st_lset("be_anim", i, "attack")
+    st_lset("be_at", i, 0.0)
+    bind verb = "attacks"
+    if act == "strong" { bind verb = "rings out with all its weight" }
+    if act == "punish" { bind verb = "punishes the dissonance" }
+    if act == "mute" { bind verb = "presses a gag over a mouth" }
+    st_set("rb_msg", rpg_t("enemies", eid, "name") + " " + verb + "!  (press on the beat to block)")
+    bat_aim_begin(list_get(p, tk), "enemy_aim")
+    return 0.0
+}
+fn bat_enemy_brain(i) {
+    bind h = st_lget("be_bt", i)
+    if h < 0.0 { return "attack" }
+    plat_bt_set(h, "hp_low", bool_num(st_lget("be_hp", i) < st_lget("be_max", i) * 0.3))
+    plat_bt_set(h, "player_dissonant", bool_num(st_get("rb_disso", 0.0) > 0.0))
+    bind low = 0.0
+    bind p = rpg_party()
+    bind j = 0.0
+    while j < len(p) {
+        if bat_up(list_get(p, j)) && rpg_pm(list_get(p, j), "hp") < rpg_stat(list_get(p, j), "hp") * 0.3 { bind low = 1.0 }
+        bind j = j + 1.0
+    }
+    plat_bt_set(h, "party_low", low)
+    plat_bt_set(h, "turn", st_get("rb_turn", 1.0))
+    plat_bt_set(h, "roll", floor(rand() * 100.0))
+    bind a = plat_bt_tick(h)
+    if a == "" || a == "()" { return "attack" }
+    return a
+}
+fn bat_enemy_hit(blocked) {
+    bind i = st_get("rb_ecur", 0.0)
+    bind eid = st_lget("be_id", i)
+    bind p = rpg_party()
+    bind tk = st_get("rb_etarget", 0.0)
+    bind id = list_get(p, tk)
+    bind act = st_get("rb_eact", "attack")
+    bind mult = 1.0
+    if act == "strong" { bind mult = 1.6 }
+    if act == "punish" { bind mult = 1.8 }
+    if act == "mute" { bind mult = 0.6 }
+    bind dmg = rpg_tn("enemies", eid, "tone") * mult * (0.9 + rand() * 0.2) - rpg_stat(id, "body") * 0.5
+    bind g = st_get("bp_guard." + id, 0.0)
+    if g > 0.5 { bind dmg = dmg * sel(g > 1.5, 0.3, 0.5) }
+    if blocked {
+        bind dmg = dmg * 0.5
+        rpg_sfx("resonant")
+        bat_banner("Blocked on the beat!", rpg_c("gold"))
+    }
+    bind dmg = max(1.0, floor(dmg))
+    rpg_pm_set(id, "hp", max(0.0, rpg_pm(id, "hp") - dmg))
+    st_set("bp_anim." + id, "hurt")
+    st_set("bp_at." + id, 0.0)
+    rpg_sfx("hurt")
+    bat_pop(bat_px(tk), bat_py(tk) - st_get("rb_h", 720.0) * 0.3, num_str(dmg), rpg_c("red"))
+    if act == "mute" && !blocked {
+        st_set("bp_mute." + id, 1.0)
+        bat_pop(bat_px(tk), bat_py(tk) - st_get("rb_h", 720.0) * 0.38, "muted", rpg_c("ink2"))
+    }
+    if rpg_pm(id, "hp") <= 0.0 { st_set("rb_msg", rpg_t("party", id, "name") + " falls silent.") }
+    bat_phase("enemy_after")
+}
+
+# ── win / lose ───────────────────────────────────────────────────────────────
+fn bat_win() {
+    bind xp = 0.0
+    bind gold = 0.0
+    bind drops = []
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        bind eid = st_lget("be_id", i)
+        bind xp = xp + rpg_tn("enemies", eid, "xp")
+        bind gold = gold + rpg_tn("enemies", eid, "gold")
+        # drop = item:percent
+        bind d = rpg_t("enemies", eid, "drop")
+        if d != "" {
+            bind f = str_split(d, ":")
+            bind chance = sel(len(f) > 1.0, to_number(list_get(f, 1)), 100.0)
+            if rand() * 100.0 < chance {
+                rpg_inv_add(list_get(f, 0), 1.0)
+                bind drops = list_push(drops, rpg_t("items", list_get(f, 0), "name"))
+            }
+        }
+        bind i = i + 1.0
+    }
+    rpg_gold_add(gold)
+    bind lines = ["Gained " + num_str(xp) + " XP and " + num_str(gold) + " gold."]
+    if len(drops) > 0.5 { bind lines = list_push(lines, "Found: " + list_join(drops, ", ")) }
+    bind ups = rpg_gain_xp(xp)
+    if len(ups) > 0.5 { rpg_sfx("levelup") }
+    bind lines = list_cat(lines, ups)
+    st_set("rb_result", lines)
+    rpg_music_once("victory")
+    bat_banner("Victory", rpg_c("gold"))
+    bat_phase("win")
+}
+fn bat_lose() {
+    rpg_music("none")
+    rpg_sfx("silence")
+    st_set("rb_sel", 0.0)
+    bat_phase("lose")
+}
+fn bat_lose_update() {
+    if st_get("rb_pt", 0.0) < 1.5 { return 0.0 }
+    bind s = st_get("rb_sel", 0.0)
+    if rpg_dir_pressed("up") || rpg_dir_pressed("down") { bind s = 1.0 - s  rpg_sfx("select") }
+    st_set("rb_sel", s)
+    if rpg_ok() {
+        rpg_sfx("confirm")
+        if s < 0.5 {
+            # try again: the same troop, the party restored
+            rpg_heal_all()
+            bind ff = st_get("rb_foe_flag", "")
+            bat_start(st_get("rb_troop", ""))
+            st_set("rb_foe_flag", ff)
+        } else {
+            st_set("rb_on", 0.0)
+            rpg_heal_all()
+            rpg_to_title()
+        }
+    }
+    return 0.0
+}

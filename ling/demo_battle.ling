@@ -1,0 +1,57 @@
+# demo_battle.ling - builds "Soul Symphony Battle Edition", the Ling port of the Python / Panda3D game
+# (rt_battle.ling + rt_battle_hud.ling, `battle` mode). The assets come from the original repo through
+# tools/ssbe_import.py; the whole game runs in one scene.
+
+fn btd_root() { return p_join(st_get("app_root", "."), "projects/SoulSymphonyBattle") }
+
+fn demo_battle_open() {
+    if file_exists(p_join(btd_root(), "lingdev.toml")) { return project_open_path(p_join(btd_root(), "lingdev.toml")) }
+    return demo_battle_build()
+}
+
+fn demo_battle_build() {
+    bind dir = p_join(st_get("app_root", "."), "projects")
+    plat_mkdir(dir)
+    if !proj_create(dir, "SoulSymphonyBattle", 0.0, 1280.0, 720.0) { return false }
+    plat_delete(p_join(proj_root(), "scenes/level.lscene"))
+    proj_remove_scene("scenes/level.lscene")
+    st_set("proj_title", "Soul Symphony Battle Edition")
+    st_set("proj_author", "Ling Lin")
+    bind app = st_get("app_root", ".")
+    bind a = p_join(proj_root(), "assets")
+    plat_mkdir(a)
+    bkd_copy_dir(p_join(app, "assets/sfx/battle"), p_join(a, "sfx"), ["wav", "txt"])
+    bkd_copy_dir(p_join(app, "assets/music/battle"), p_join(a, "music"), ["ogg", "txt"])
+    bkd_copy_dir(p_join(app, "assets/textures/battle/ball"), p_join(a, "textures/ball"), ["png"])
+    bkd_copy_dir(p_join(app, "assets/textures/battle/rooms"), p_join(a, "textures/rooms"), ["png"])
+    plat_copy(p_join(app, "assets/textures/battle/water.png"), p_join(a, "textures/water.png"))
+    bkd_copy_dir(p_join(app, "assets/models/battle"), p_join(a, "models"), ["glb", "ltm", "txt"])
+    plat_mkdir(p_join(a, "fonts"))
+    plat_copy(p_join(app, "assets/fonts/Mine.ttf"), p_join(a, "fonts/Mine.ttf"))
+    # the window: borderless fullscreen sized from the monitor (rt_game's game_open_display)
+    plat_write(p_join(a, "display.cfg"), "# the window: borderless fullscreen sized from the monitor (see game_open_display in rt/rt_game.ling)
+fullscreen=auto
+")
+    sc_new("Soul Symphony Battle Edition", "3d")
+    st_lclear("undo")
+    st_lclear("redo")
+    sel_clear()
+    sc_set("bg", c_rgb(20.0, 22.0, 30.0))
+    sc_set("amb", 0.52)
+    sc_set("floor", 0.0)
+    sc_set("ex", "mode=battle;shade=1;rim=0.08")
+    bind cam = nd_add("camera", "Camera", 0.0)
+    nd_set(cam, "px", 211.0)
+    nd_set(cam, "py", 0.0 - 8.0)
+    nd_set(cam, "pz", 200.0)
+    st_set("ed_tx", 211.0)  st_set("ed_ty", 0.0 - 4.0)  st_set("ed_tz", 211.0)
+    st_set("ed_yaw", 0.0)  st_set("ed_pitch", 0.3)  st_set("ed_dist", 40.0)
+    save_scene(p_join(proj_root(), "scenes/battle.lscene"))
+    st_set("proj_start", "scenes/battle.lscene")
+    proj_save()
+    gen_write_all()
+    assets_mark_stale()
+    open_scene(p_join(proj_root(), "scenes/battle.lscene"))
+    status("Built Soul Symphony Battle Edition. F5 plays it (autoplay until you move).")
+    return true
+}

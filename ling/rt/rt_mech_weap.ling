@@ -1,0 +1,1257 @@
+# rt_mech_weap.ling - LingMecha weapons: three weapons per frame (left trigger, right trigger, both / LB = centre),
+# each with its own gauge that refills; what a weapon does depends on the state you fire it from (standing, dashing,
+# in the air, up close). Projectiles, hitscan beams, sweeping beams, mines, bits, rocket fists, decoys, damage.
+
+# ── input: the unit's virtual pad (players read devices, the CPU writes the same fields) ─
+fn mch_btns() { return ["lw", "rw", "cw", "jump", "dash", "guard", "abil", "od"] }
+fn mch_read_input(u) {
+    bind dev = mgs(u, "dev")
+    bind bs = mch_btns()
+    if dev == "cpu" || mg(u, "cpu") > 0.5 { return 0.0 }
+    bind ax = mch_axis(dev)
+    ms(u, "ix", list_get(ax, 0))
+    ms(u, "iy", list_get(ax, 1))
+    bind a2 = mch_axis2(dev)
+    ms(u, "ax2", list_get(a2, 0))
+    ms(u, "ay2", list_get(a2, 1))
+    bind i = 0.0
+    while i < len(bs) {
+        bind b = list_get(bs, i)
+        bind was = mg(u, "i." + b) > 0.5
+        bind now = mch_down(dev, b)
+        ms(u, "i." + b, sel(now, 1.0, 0.0))
+        ms(u, "p." + b, sel(now && !was, 1.0, 0.0))
+        ms(u, "r." + b, sel(!now && was, 1.0, 0.0))
+        bind i = i + 1.0
+    }
+    # both triggers together = the centre weapon (VO style); the side weapons wait 70 ms to see
+    mch_trigger_chord(u)
+}
+fn mch_trigger_chord(u) {
+    bind t = st_get("game_t", 0.0)
+    if mg(u, "p.lw") > 0.5 { ms(u, "tl_t", t) }
+    if mg(u, "p.rw") > 0.5 { ms(u, "tr_t", t) }
+    if mg(u, "i.lw") > 0.5 && mg(u, "i.rw") > 0.5 && abs(mg(u, "tl_t") - mg(u, "tr_t")) < 0.09 && mg(u, "chord") < 0.5 {
+        ms(u, "chord", 1.0)
+        ms(u, "p.cw", 1.0)
+        ms(u, "i.cw", 1.0)
+    }
+    if mg(u, "i.lw") < 0.5 && mg(u, "i.rw") < 0.5 { ms(u, "chord", 0.0) }
+    if mg(u, "chord") > 0.5 {
+        ms(u, "p.lw", 0.0) ms(u, "p.rw", 0.0) ms(u, "r.lw", 0.0) ms(u, "r.rw", 0.0)
+        ms(u, "q.lw", 0.0) ms(u, "q.rw", 0.0)
+        ms(u, "i.cw", 1.0)
+        return 0.0
+    }
+    # a delayed press for the side weapons
+    if mg(u, "p.lw") > 0.5 { ms(u, "q.lw", 0.07) }
+    if mg(u, "p.rw") > 0.5 { ms(u, "q.rw", 0.07) }
+}
+# a side weapon press after the chord window (players) or at once (CPU)
+fn mch_fire_pressed(u, b, dt) {
+    if mg(u, "cpu") > 0.5 { return mg(u, "p." + b) > 0.5 }
+    bind q = mg(u, "q." + b)
+    if q > 0.0 {
+        bind q = q - dt
+        ms(u, "q." + b, max(0.0, q))
+        if q <= 0.0 { return true }
+    }
+    return false
+}
+
+# ── per-frame weapon handling ─────────────────────────────────────────────────
+fn mch_slot_g(slot) { return "g_" + str_lower(slot) }
+fn mch_slot_btn(slot) {
+    if slot == "L" { return "lw" }
+    if slot == "R" { return "rw" }
+    return "cw"
+}
+fn mch_weapons(u, dt) {
+    bind id = mgs(u, "id")
+    bind ctrl = mgs(u, "ctrl")
+    bind odk = sel(mg(u, "od_t") > 0.0, 2.0, 1.0) * sel(mg(u, "anchor") > 0.5, 1.8, 1.0)
+    bind slots = ["L", "R", "C"]
+    bind i = 0.0
+    while i < 3.0 {
+        bind s = list_get(slots, i)
+        bind g = mch_slot_g(s)
+        ms(u, g, min(100.0, mg(u, g) + mw(id, s, "regen") * odk * dt))
+        bind i = i + 1.0
+    }
+    if ctrl == "blink" { ms(u, "charges", min(3.0, mg(u, "charges") + dt / 1.1)) }
+    if ctrl == "heavy" && mg(u, "wall_on") < 0.5 { ms(u, "wallhp", min(100.0, mg(u, "wallhp") + 14.0 * dt)) }
+    bind act = mch_can_act(u) && mg(u, "melee_t") <= 0.0 && mg(u, "dive_t") <= 0.0
+    if !act {
+        ms(u, "charge_l", 0.0) ms(u, "charge_r", 0.0) ms(u, "charge_c", 0.0)
+        ms(u, "scope", 0.0) ms(u, "wall_on", 0.0) ms(u, "stream_l", 0.0)
+        mch_melee_step(u, dt)
+        mch_contact_hits(u)
+        return 0.0
+    }
+    # overdrive
+    if mg(u, "p.od") > 0.5 && mg(u, "od") >= 100.0 && mg(u, "od_t") <= 0.0 {
+        ms(u, "od", 0.0)
+        ms(u, "od_t", 8.0)
+        mch_fx_ring(mg(u, "x"), mg(u, "y"), mg(u, "z"), c_rgb(255.0, 255.0, 255.0), 4.0)
+        mch_sfx_at("overdrive", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        mch_announce("overdrive")
+        mch_pilot(u, "od")
+        mch_banner_unit(u, "PRISM DRIVE")
+        mch_freeze(0.25)
+    }
+    mch_ability(u, dt)
+    # held / charged weapons
+    mch_hold_weapons(u, id, dt)
+    if mch_fire_pressed(u, "lw", dt) { mch_fire(u, "L") }
+    if mch_fire_pressed(u, "rw", dt) { mch_fire(u, "R") }
+    if mg(u, "p.cw") > 0.5 { mch_fire(u, "C") }
+    mch_melee_step(u, dt)
+    mch_contact_hits(u)
+}
+# what you fire from: "close" "dash" "air" "stand"
+fn mch_variant(u) {
+    if mch_dist(u, mfoe(u)) < 7.5 * max(1.0, mg(mfoe(u), "scale")) && abs(mg(u, "y") - mg(mfoe(u), "y")) < 3.5 { return "close" }
+    if mg(u, "dash_t") > 0.0 { return "dash" }
+    if mg(u, "ground") < 0.5 { return "air" }
+    return "stand"
+}
+fn mch_spend(u, slot) {
+    bind id = mgs(u, "id")
+    bind g = mch_slot_g(slot)
+    bind cost = mw(id, slot, "cost")
+    if mg(u, g) < cost {
+        if mg(u, "cpu") < 0.5 { mch_sfx_p("empty", 0.5, 1.0) }
+        return false
+    }
+    ms(u, g, mg(u, g) - cost)
+    return true
+}
+# muzzle point (world) of a slot; falls back to the chest
+fn mch_muzzle(u, slot) {
+    bind kind = sel(slot == "L", "muzzle_l", sel(slot == "R", "muzzle_r", "muzzle_c"))
+    bind p = mch_mark(u, mgs(u, "id"), kind, 0.0)
+    if len(p) > 2.5 { return p }
+    return [mg(u, "x") + sin(mg(u, "fyaw")) * 0.8, mg(u, "y") - 2.2 * mg(u, "scale"), mg(u, "z") + cos(mg(u, "fyaw")) * 0.8]
+}
+# unit direction from p toward the target point, bent to stay inside a cone around the facing
+fn mch_aim_dir(u, p, cone) {
+    bind tp = mch_target_pt(u)
+    bind dx = list_get(tp, 0) - list_get(p, 0)
+    bind dy = list_get(tp, 1) - list_get(p, 1)
+    bind dz = list_get(tp, 2) - list_get(p, 2)
+    bind hd = max(0.01, sqrt(dx * dx + dz * dz))
+    bind yaw = atan2(dx, dz)
+    bind fy = mg(u, "fyaw")
+    bind off = ang_wrap(yaw - fy)
+    if abs(off) > cone { bind yaw = fy + sel(off > 0.0, cone, 0.0 - cone) }
+    bind pit = atan2(dy, hd)
+    return [sin(yaw) * cos(pit), sin(pit), cos(yaw) * cos(pit)]
+}
+fn mch_dmg_k(u) { return sel(mg(u, "od_t") > 0.0, 1.25, 1.0) }
+
+# ── firing ────────────────────────────────────────────────────────────────────
+fn mch_fire(u, slot) {
+    bind id = mgs(u, "id")
+    bind kind = mws(id, slot, "kind")
+    bind v = mch_variant(u)
+    bind dmg = mw(id, slot, "dmg") * mch_dmg_k(u)
+    bind spd = mw(id, slot, "spd")
+    bind home = mw(id, slot, "home")
+    bind size = mw(id, slot, "size")
+    bind col = mch_mcol(id)
+    # up close, weapons with a melee number swing instead
+    bind mel = mwx(id, slot, "melee", 0.0)
+    if v == "close" && mel > 0.0 && slot != "C" {
+        if !mch_spend(u, slot) { return 0.0 }
+        mch_melee_start(u, mel * mch_dmg_k(u), 1.0, 0.42)
+        return 0.0
+    }
+    # hold / charge kinds fire elsewhere
+    if l_has(["lance", "rail", "flame", "smg", "chaingun"], kind) { return 0.0 }
+    if !mch_spend(u, slot) { return 0.0 }
+    bind p = mch_muzzle(u, slot)
+    ms(u, sel(slot == "L", "fire_l", "fire_r"), 0.45)
+    ms(u, sel(slot == "L", "recoil_l", "recoil_r"), 1.0)
+    if kind == "rifle" || kind == "prism" || kind == "darts" || kind == "needles" || kind == "prism7" {
+        bind n = mwx(id, slot, "count", 1.0)
+        bind spread = mwx(id, slot, "spread", 0.06)
+        if v == "dash" { bind n = n + 1.0 bind spread = spread + 0.08 }
+        if v == "air" && kind == "rifle" { bind dmg = dmg * 1.15 }
+        bind d = mch_aim_dir(u, p, 0.7)
+        bind k = 0.0
+        while k < n {
+            bind a = (k - (n - 1.0) * 0.5) * spread
+            bind dx = list_get(d, 0) * cos(a) + list_get(d, 2) * sin(a)
+            bind dz = list_get(d, 2) * cos(a) - list_get(d, 0) * sin(a)
+            bind pc = col
+            if kind == "prism" || kind == "prism7" { bind pc = c_hsv_m(k / max(1.0, n) + st_get("game_t", 0.0) * 0.2) }
+            mch_proj_new(u, "shot", list_get(p, 0), list_get(p, 1), list_get(p, 2), dx * spd, list_get(d, 1) * spd, dz * spd, 2.0, dmg, home, size, pc, 0.0, 0.0)
+            bind k = k + 1.0
+        }
+        mch_sfx_at(sel(kind == "rifle", "beam_shot", "shot"), list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.8)
+        return 0.0
+    }
+    if kind == "sunbomb" {
+        bind d = mch_aim_dir(u, p, 1.0)
+        bind n = sel(v == "dash", 2.0, 1.0)
+        bind k = 0.0
+        while k < n {
+            bind a = (k - (n - 1.0) * 0.5) * 0.5
+            bind dx = list_get(d, 0) * cos(a) + list_get(d, 2) * sin(a)
+            bind dz = list_get(d, 2) * cos(a) - list_get(d, 0) * sin(a)
+            bind pj = mch_proj_new(u, "bomb", list_get(p, 0), list_get(p, 1), list_get(p, 2), dx * spd, list_get(d, 1) * spd - 2.0, dz * spd, 4.0, dmg, home, size, c_rgb(255.0, 170.0, 40.0), 1.0, mwx(id, slot, "blast", 3.0))
+            bind k = k + 1.0
+        }
+        mch_sfx_at("bomb_launch", list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.9)
+        return 0.0
+    }
+    if kind == "corona" || kind == "rainbeam" || kind == "lunarray" {
+        # wind up (rooted), then a beam: corona is one blast, the others sweep
+        ms(u, "hit_t", 0.0)
+        ms(u, "fire_c", mwx(id, slot, "charge", 0.3) + mwx(id, slot, "time", 0.0))
+        mch_beam_new(u, kind, mwx(id, slot, "charge", 0.3), mwx(id, slot, "time", 0.0), dmg, mwx(id, slot, "range", 50.0), size)
+        mch_sfx_at("charge", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        return 0.0
+    }
+    if kind == "blossom" {
+        bind d = mch_aim_dir(u, p, 1.2)
+        mch_proj_new(u, "ring", mg(u, "x"), mg(u, "y") - 1.6, mg(u, "z"), list_get(d, 0) * spd, 0.0, list_get(d, 2) * spd, 2.6, dmg, 0.0, size, c_rgb(255.0, 120.0, 190.0), 1.0, 0.0)
+        mch_sfx_at("blossom", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        return 0.0
+    }
+    if kind == "torpedo" {
+        bind n = mwx(id, slot, "count", 2.0) + sel(v == "dash", 1.0, 0.0)
+        bind fy = mg(u, "fyaw")
+        bind k = 0.0
+        while k < n {
+            bind a = fy + (k - (n - 1.0) * 0.5) * 0.45
+            mch_proj_new(u, "torp", list_get(p, 0), mg(u, "y") - 0.5, list_get(p, 2), sin(a) * spd, 0.0, cos(a) * spd, 4.5, dmg, home, size, c_rgb(255.0, 140.0, 100.0), 0.0, mwx(id, slot, "blast", 2.5))
+            bind k = k + 1.0
+        }
+        mch_sfx_at("torpedo", list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.9)
+        return 0.0
+    }
+    if kind == "mortar" || kind == "moondrop" {
+        bind f = mfoe(u)
+        bind tm = mwx(id, slot, "time", 1.0)
+        # lead the target a little; the right stick pushes the range out / in
+        bind tx = mg(f, "x") + mg(f, "vx") * tm * 0.5
+        bind tz = mg(f, "z") + mg(f, "vz") * tm * 0.5
+        bind rng = 0.0 - mg(u, "ay2") * 6.0
+        bind dx = tx - list_get(p, 0)
+        bind dz = tz - list_get(p, 2)
+        bind dl = max(0.1, sqrt(dx * dx + dz * dz))
+        bind tx = tx + dx / dl * rng
+        bind tz = tz + dz / dl * rng
+        bind ty = mch_floor_at(tx, tz, mg(f, "y")) - 0.2
+        if kind == "moondrop" && mg(u, "ground") < 0.5 { bind tm = clampf(sqrt(max(0.2, (ty - list_get(p, 1)) / 15.0)), 0.4, 1.2) }
+        bind vx = (tx - list_get(p, 0)) / tm
+        bind vz = (tz - list_get(p, 2)) / tm
+        bind vy = (ty - list_get(p, 1) - 0.5 * 30.0 * tm * tm) / tm
+        bind n = sel(v == "dash" && kind == "mortar", 2.0, 1.0)
+        bind k = 0.0
+        while k < n {
+            mch_proj_new(u, "arc", list_get(p, 0), list_get(p, 1), list_get(p, 2), vx + k * 2.5, vy, vz - k * 2.5, tm + 1.5, dmg, 0.0, size, sel(kind == "mortar", c_rgb(255.0, 220.0, 90.0), c_rgb(220.0, 200.0, 255.0)), 1.0, mwx(id, slot, "blast", 3.5))
+            bind k = k + 1.0
+        }
+        mch_sfx_at(sel(kind == "mortar", "mortar", "bomb_launch"), list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.0)
+        if kind == "mortar" { mch_shake(0.12) }
+        return 0.0
+    }
+    if kind == "mines" || kind == "caltrops" {
+        bind n = mwx(id, slot, "count", 3.0)
+        bind yaw = mg(u, "yaw")
+        bind k = 0.0
+        while k < n {
+            bind a = sel(kind == "caltrops", yaw + 3.14159 + (k - 1.0) * 0.6, yaw + k * 6.283 / n)
+            bind r = sel(kind == "caltrops", 2.6, 3.2)
+            bind mx = mg(u, "x") + sin(a) * r
+            bind mz = mg(u, "z") + cos(a) * r
+            mch_proj_new(u, "mine", mx, mch_floor_at(mx, mz, mg(u, "y")) - 0.25, mz, 0.0, 0.0, 0.0, 14.0, dmg, 0.0, size, sel(kind == "mines", c_rgb(255.0, 216.0, 74.0), c_rgb(140.0, 240.0, 60.0)), 1.0, mwx(id, slot, "blast", 2.6))
+            bind k = k + 1.0
+        }
+        mch_sfx_at("mine", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.8)
+        return 0.0
+    }
+    if kind == "fangram" {
+        ms(u, "ram_t", mwx(id, slot, "time", 0.7))
+        ms(u, "ram_hit", 0.0)
+        mch_sfx_at("ram", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        return 0.0
+    }
+    if kind == "bits" {
+        if mg(u, "bits_mode") > 0.5 { ms(u, "g_r", mg(u, "g_r") + mw(id, slot, "cost")) return 0.0 }
+        ms(u, "bits_mode", 1.0)
+        ms(u, "bits_t", mwx(id, slot, "time", 4.5))
+        ms(u, "bits_fire", 0.5)
+        mch_sfx_at("bits", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        return 0.0
+    }
+    if kind == "bitshield" {
+        ms(u, "bits_mode", 3.0)
+        ms(u, "bits_t", mwx(id, slot, "time", 3.5))
+        ms(u, "bits_hp", 6.0)
+        mch_sfx_at("shield", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        return 0.0
+    }
+    if kind == "rocketfist" {
+        if mg(u, "fist_out") > 0.5 { ms(u, "g_r", mg(u, "g_r") + mw(id, slot, "cost")) return 0.0 }
+        bind d = mch_aim_dir(u, p, 0.9)
+        ms(u, "fist_out", 1.0)
+        mch_proj_new(u, "fist", list_get(p, 0), list_get(p, 1), list_get(p, 2), list_get(d, 0) * spd, list_get(d, 1) * spd, list_get(d, 2) * spd, 3.5, dmg, home, size, c_rgb(255.0, 138.0, 0.0), 1.0, 0.0)
+        mch_sfx_at("rocket", list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.0)
+        return 0.0
+    }
+    if kind == "quake" {
+        if mg(u, "ground") > 0.5 { ms(u, "vy", 0.0 - 12.0) ms(u, "ground", 0.0) }
+        ms(u, "quake", 1.0)
+        ms(u, "quake_dmg", dmg)
+        mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        return 0.0
+    }
+    if kind == "decoy" {
+        ms(u, "decoy_t", mwx(id, slot, "time", 6.0))
+        ms(u, "dx", mg(u, "x")) ms(u, "dz", mg(u, "z")) ms(u, "dyaw", mg(u, "yaw"))
+        st_set("mch_decoy_fool." + num_str(mfoe(u)), 1.0)
+        st_set("mch_decoy_fool_t." + num_str(mfoe(u)), 2.5)
+        mch_fx_burst(mg(u, "x"), mg(u, "y") - 2.0, mg(u, "z"), c_rgb(120.0, 230.0, 255.0), 12.0, 1.2)
+        mch_sfx_at("blink", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        # step aside as the hologram stays
+        mch_blink(u, cos(mg(u, "yaw")) * sel(rnd() < 0.5, 1.0, 0.0 - 1.0), 0.0 - sin(mg(u, "yaw")))
+        ms(u, "charges", mg(u, "charges") + 1.0)
+        return 0.0
+    }
+    if kind == "feathers" {
+        bind n = mwx(id, slot, "count", 6.0)
+        bind fy = mg(u, "fyaw")
+        bind k = 0.0
+        while k < n {
+            bind a = fy + 3.14159 * 0.5 * sel(k % 2.0 < 0.5, 1.0, 0.0 - 1.0) + (k - n * 0.5) * 0.12
+            mch_proj_new(u, "shot", list_get(p, 0), list_get(p, 1) - 0.5, list_get(p, 2), sin(a) * 9.0, 0.0 - 12.0, cos(a) * 9.0, 4.0, dmg, home, size, c_hsv_m(k / n), 0.0, 0.0)
+            bind k = k + 1.0
+        }
+        mch_sfx_at("missile", list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.0)
+        return 0.0
+    }
+    return 0.0
+}
+# hold-to-fire streams and hold-to-charge weapons
+fn mch_hold_weapons(u, id, dt) {
+    bind slots = ["L", "R", "C"]
+    bind i = 0.0
+    while i < 3.0 {
+        bind s = list_get(slots, i)
+        bind kind = mws(id, s, "kind")
+        bind b = mch_slot_btn(s)
+        bind down = mg(u, "i." + b) > 0.5 && mg(u, "chord") < 0.5
+        if s == "C" { bind down = mg(u, "i.cw") > 0.5 }
+        bind ck = "charge_" + str_lower(s)
+        if kind == "flame" || kind == "smg" || kind == "chaingun" {
+            bind close = mch_variant(u) == "close" && mwx(id, s, "melee", 0.0) > 0.0
+            if down && !close {
+                bind rate = mwx(id, s, "rate", sel(kind == "flame", 0.045, sel(kind == "smg", 0.075, 0.06)))
+                ms(u, "stream_t", mg(u, "stream_t") - dt)
+                if mg(u, "stream_t") <= 0.0 {
+                    ms(u, "stream_t", rate)
+                    bind g = mch_slot_g(s)
+                    bind cost = mw(id, s, "cost") * sel(kind == "flame", rate, 1.0)
+                    if mg(u, g) >= cost {
+                        ms(u, g, mg(u, g) - cost)
+                        mch_stream_shot(u, s, kind)
+                    }
+                }
+            }
+        }
+        if kind == "lance" || kind == "rail" {
+            if down {
+                ms(u, ck, min(mwx(id, s, "charge", 1.2), mg(u, ck) + dt))
+                if kind == "rail" { ms(u, "scope", 1.0) }
+                if mg(u, ck) > 0.15 && floor(mg(u, ck) * 10.0) != floor((mg(u, ck) - dt) * 10.0) && mg(u, "cpu") < 0.5 { mch_sfx_p("charge_tick", 0.35, 0.8 + mg(u, ck) * 0.6) }
+            } else if mg(u, ck) > 0.0 {
+                bind c = mg(u, ck)
+                ms(u, ck, 0.0)
+                ms(u, "scope", 0.0)
+                if mch_spend(u, s) {
+                    if kind == "lance" { mch_lance(u, s, c) } else { mch_rail(u, s, c) }
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+}
+fn mch_stream_shot(u, slot, kind) {
+    bind id = mgs(u, "id")
+    bind p = mch_muzzle(u, slot)
+    bind dmg = mw(id, slot, "dmg") * mch_dmg_k(u)
+    bind spd = mw(id, slot, "spd")
+    ms(u, sel(slot == "L", "fire_l", "fire_r"), 0.3)
+    ms(u, sel(slot == "L", "recoil_l", "recoil_r"), 0.5)
+    if kind == "flame" {
+        bind d = mch_aim_dir(u, p, 0.5)
+        bind j = (rnd() - 0.5) * 0.3
+        bind dx = list_get(d, 0) * cos(j) + list_get(d, 2) * sin(j)
+        bind dz = list_get(d, 2) * cos(j) - list_get(d, 0) * sin(j)
+        mch_proj_new(u, "flame", list_get(p, 0), list_get(p, 1), list_get(p, 2), dx * spd + mg(u, "vx") * 0.5, list_get(d, 1) * spd + (rnd() - 0.5) * 3.0, dz * spd + mg(u, "vz") * 0.5, mwx(id, slot, "range", 11.0) / spd, dmg, 0.0, 0.5, c_rgb(255.0, 150.0, 40.0), 0.0, 0.0)
+        if st_get("game_frames", 0.0) % 6.0 < 0.5 { mch_sfx_at("flame", list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.6) }
+        return 0.0
+    }
+    # bullets: the wolf's guns only bend toward a lock inside their cone
+    bind cone = mwx(id, slot, "cone", 0.6)
+    bind d = mch_aim_dir(u, p, cone)
+    bind j = (rnd() - 0.5) * 0.07
+    bind dx = list_get(d, 0) * cos(j) + list_get(d, 2) * sin(j)
+    bind dz = list_get(d, 2) * cos(j) - list_get(d, 0) * sin(j)
+    mch_proj_new(u, "shot", list_get(p, 0), list_get(p, 1), list_get(p, 2), dx * spd, list_get(d, 1) * spd, dz * spd, 1.2, dmg, mw(id, slot, "home"), mw(id, slot, "size"), sel(kind == "smg", c_rgb(120.0, 255.0, 200.0), c_rgb(255.0, 230.0, 120.0)), 0.0, 0.0)
+    if kind == "chaingun" {
+        # the twin guns alternate sides
+        bind p2 = mch_muzzle(u, "R")
+        mch_proj_new(u, "shot", list_get(p2, 0), list_get(p2, 1), list_get(p2, 2), dx * spd, list_get(d, 1) * spd, dz * spd, 1.2, dmg, mw(id, slot, "home"), mw(id, slot, "size"), c_rgb(255.0, 230.0, 120.0), 0.0, 0.0)
+    }
+    mch_sfx_at("gun", list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.5)
+}
+# Petal Lancer: release the charge for a homing lance rush (a quick thrust when barely charged)
+fn mch_lance(u, slot, c) {
+    bind id = mgs(u, "id")
+    bind k = clampf(c / mwx(id, slot, "charge", 1.2), 0.0, 1.0)
+    bind dmg = (mw(id, slot, "dmg") * (0.5 + k * 0.7)) * mch_dmg_k(u)
+    ms(u, "melee_rush", 1.0)
+    mch_melee_start(u, dmg, sel(k > 0.75, 1.0, 0.0), 0.32 + k * 0.4)
+    ms(u, "melee_speed", mwx(id, slot, "rush", 26.0) * (0.7 + k * 0.6))
+    mch_fx_ring(mg(u, "x"), mg(u, "y"), mg(u, "z"), c_rgb(255.0, 120.0, 190.0), 1.5 + k * 2.0)
+}
+# Zephyr: release the scope for a hitscan rail shot (damage with the charge, knocks down when full)
+fn mch_rail(u, slot, c) {
+    bind id = mgs(u, "id")
+    bind k = clampf(c / mwx(id, slot, "charge", 1.4), 0.0, 1.0)
+    bind dmg = (mw(id, slot, "dmg") + (mwx(id, slot, "full", 200.0) - mw(id, slot, "dmg")) * k) * mch_dmg_k(u)
+    bind p = mch_muzzle(u, slot)
+    bind tp = mch_target_pt(u)
+    bind f = mfoe(u)
+    # a target in the middle of a dash or a blink is hard to hold in the scope
+    bind miss = mg(f, "blink_t") > 0.0 || mg(f, "cloak_t") > 0.0 || (mg(f, "dash_t") > 0.0 && rnd() < 0.55)
+    bind off = ang_wrap(atan2(list_get(tp, 0) - list_get(p, 0), list_get(tp, 2) - list_get(p, 2)) - mg(u, "fyaw"))
+    if abs(off) > 0.6 { bind miss = true }
+    bind dx = list_get(tp, 0) - list_get(p, 0)
+    bind dy = list_get(tp, 1) - list_get(p, 1)
+    bind dz = list_get(tp, 2) - list_get(p, 2)
+    bind dl = max(0.01, sqrt(dx * dx + dy * dy + dz * dz))
+    if miss {
+        bind a = 0.12 * sel(rnd() < 0.5, 1.0, 0.0 - 1.0)
+        bind ndx = dx * cos(a) + dz * sin(a)
+        bind dz = dz * cos(a) - dx * sin(a)
+        bind dx = ndx
+    }
+    bind rng = mwx(id, slot, "range", 90.0)
+    bind ex = list_get(p, 0) + dx / dl * rng
+    bind ey = list_get(p, 1) + dy / dl * rng
+    bind ez = list_get(p, 2) + dz / dl * rng
+    bind bt = mch_ray_block(list_get(p, 0), list_get(p, 1), list_get(p, 2), ex, ey, ez)
+    bind hitd = dl / rng
+    if !miss && hitd < bt && mg(f, "decoy_t") <= 0.0 {
+        bind ex = list_get(tp, 0) bind ey = list_get(tp, 1) bind ez = list_get(tp, 2)
+        mch_hurt(f, dmg, sel(k > 0.95, 1.0, 0.0), list_get(p, 0), list_get(p, 2), u, "rail")
+    } else {
+        bind ex = list_get(p, 0) + (ex - list_get(p, 0)) * bt
+        bind ey = list_get(p, 1) + (ey - list_get(p, 1)) * bt
+        bind ez = list_get(p, 2) + (ez - list_get(p, 2)) * bt
+        mch_fx_burst(ex, ey, ez, c_rgb(120.0, 255.0, 200.0), 8.0, 0.8)
+    }
+    mch_beam_vis(list_get(p, 0), list_get(p, 1), list_get(p, 2), ex, ey, ez, c_rgb(120.0, 255.0, 210.0), 0.25 + k * 0.4, 0.3)
+    ms(u, "recoil_r", 1.0)
+    ms(u, "fire_r", 0.5)
+    mch_shake(0.1 + k * 0.2)
+    mch_sfx_at("rail", list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.7 + k * 0.3)
+}
+
+# ── abilities (RB / U) ────────────────────────────────────────────────────────
+fn mch_ability(u, dt) {
+    bind ctrl = mgs(u, "ctrl")
+    bind p = mg(u, "p.abil") > 0.5
+    bind h = mg(u, "i.abil") > 0.5
+    if ctrl == "heavy" {
+        # Magma Wall: hold for a frontal shield
+        bind on = h && mg(u, "wallhp") > 2.0
+        ms(u, "wall_on", sel(on, 1.0, 0.0))
+        if on { ms(u, "wallhp", max(0.0, mg(u, "wallhp") - 22.0 * dt)) }
+        return 0.0
+    }
+    if ctrl == "hover" && p {
+        ms(u, "anchor", sel(mg(u, "anchor") > 0.5, 0.0, 1.0))
+        mch_sfx_at(sel(mg(u, "anchor") > 0.5, "anchor", "dash"), mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+        if mg(u, "anchor") > 0.5 { mch_fx_ring(mg(u, "x"), mg(u, "y"), mg(u, "z"), c_rgb(24.0, 181.0, 168.0), 3.0) }
+        return 0.0
+    }
+    if !p || mg(u, "abil_cd") > 0.0 { return 0.0 }
+    if rnd() < 0.5 { mch_pilot(u, "abil") }
+    bind ax = mg(u, "ix")
+    bind yaw = mg(u, "yaw")
+    if ctrl == "std" {
+        # Turbo Cancel: drop whatever you are doing into a fresh dash, even in the air
+        ms(u, "dash_lag", 0.0) ms(u, "land_t", 0.0) ms(u, "fire_c", 0.0)
+        ms(u, "airdash", 0.0)
+        bind wx = sin(yaw) * (0.0 - mg(u, "iy")) + cos(yaw) * ax
+        bind wz = cos(yaw) * (0.0 - mg(u, "iy")) - sin(yaw) * ax
+        bind wl = sqrt(wx * wx + wz * wz)
+        if wl < 0.2 { bind wx = cos(yaw) bind wz = 0.0 - sin(yaw) bind wl = 1.0 }
+        ms(u, "ddx", wx / wl) ms(u, "ddz", wz / wl)
+        ms(u, "dash_t", 0.45)
+        ms(u, "abil_cd", 2.5)
+        mch_fx_burst(mg(u, "x"), mg(u, "y") - 2.0, mg(u, "z"), c_rgb(255.0, 200.0, 80.0), 10.0, 1.0)
+        mch_sfx_at("turbo", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+    }
+    if ctrl == "lancer" {
+        # Petal Step: a quick untouchable side-step
+        bind sd = sel(ax < 0.0 - 0.2, 0.0 - 1.0, sel(ax > 0.2, 1.0, sel(rnd() < 0.5, 1.0, 0.0 - 1.0)))
+        ms(u, "ddx", cos(yaw) * sd) ms(u, "ddz", 0.0 - sin(yaw) * sd)
+        ms(u, "dash_t", 0.22)
+        ms(u, "inv_t", 0.25)
+        ms(u, "abil_cd", 1.1)
+        mch_fx_burst(mg(u, "x"), mg(u, "y") - 1.8, mg(u, "z"), c_rgb(255.0, 150.0, 210.0), 12.0, 1.0)
+        mch_sfx_at("step", mg(u, "x"), mg(u, "y"), mg(u, "z"), 0.9)
+    }
+    if ctrl == "flyer" {
+        # Dive Kick from the air; on the ground a rocket launch upward
+        if mg(u, "ground") < 0.5 {
+            ms(u, "dive_t", 0.9)
+            ms(u, "dive_hit", 0.0)
+            mch_sfx_at("dive", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        } else {
+            ms(u, "vy", 0.0 - 19.0)
+            ms(u, "ground", 0.0)
+            mch_sfx_at("jump", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        }
+        ms(u, "abil_cd", 1.8)
+    }
+    if ctrl == "bits" {
+        # Swap: jump to the middle of the bits while they are out, else hop back
+        if mg(u, "bits_mode") > 0.5 && mg(u, "bits_mode") < 1.5 {
+            bind c = mch_bits_center(u)
+            mch_fx_burst(mg(u, "x"), mg(u, "y") - 2.0, mg(u, "z"), c_rgb(255.0, 63.0, 216.0), 12.0, 1.2)
+            bind po = mch_push_out(list_get(c, 0), mg(u, "y"), list_get(c, 2), mg(u, "rad"))
+            ms(u, "x", list_get(po, 0)) ms(u, "z", list_get(po, 1))
+            ms(u, "inv_t", 0.3)
+        } else {
+            mch_blink(u, 0.0 - sin(yaw), 0.0 - cos(yaw))
+            ms(u, "charges", 3.0)
+        }
+        mch_sfx_at("blink", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        ms(u, "abil_cd", 3.0)
+    }
+    if ctrl == "blink" {
+        ms(u, "cloak_t", 3.5)
+        ms(u, "abil_cd", 12.0)
+        mch_sfx_at("cloak", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+        mch_announce("cloak")
+    }
+    if ctrl == "boss" {
+        # Warp: reappear behind the target
+        bind f = mfoe(u)
+        bind fy = mg(f, "yaw")
+        bind po = mch_push_out(mg(f, "x") - sin(fy) * 8.0, mg(u, "y"), mg(f, "z") - cos(fy) * 8.0, mg(u, "rad"))
+        mch_fx_burst(mg(u, "x"), mg(u, "y") - 2.5, mg(u, "z"), c_rgb(255.0, 255.0, 255.0), 16.0, 1.5)
+        ms(u, "x", list_get(po, 0)) ms(u, "z", list_get(po, 1))
+        ms(u, "yaw", mch_yaw_to(u, f))
+        ms(u, "inv_t", 0.3)
+        ms(u, "abil_cd", 4.5)
+        mch_sfx_at("blink", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+    }
+}
+
+# ── melee and contact attacks ─────────────────────────────────────────────────
+fn mch_melee_start(u, dmg, kd, len) {
+    bind f = mfoe(u)
+    ms(u, "melee_t", len)
+    ms(u, "melee_len", len)
+    ms(u, "melee_hit", 0.0)
+    ms(u, "melee_dmg", dmg)
+    ms(u, "melee_kd", kd)
+    if mg(u, "melee_rush") < 0.5 { ms(u, "melee_speed", 20.0) }
+    ms(u, "melee_rush", 0.0)
+    ms(u, "fire_r", 0.5)
+    mch_sfx_at("swing", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+}
+fn mch_melee_step(u, dt) {
+    if mg(u, "melee_t") <= 0.0 { return 0.0 }
+    bind f = mfoe(u)
+    bind d = mch_dist(u, f)
+    bind yaw = mch_yaw_to(u, f)
+    ms(u, "yaw", ang_to(mg(u, "yaw"), yaw, 6.0 * dt))
+    bind sp = sel(d > 2.4 * mg(f, "scale") + 0.6, mg(u, "melee_speed"), 0.0)
+    ms(u, "mvx", sin(yaw) * sp)
+    ms(u, "mvz", cos(yaw) * sp)
+    bind reach = 2.6 + mg(f, "rad") + mg(u, "rad") * 0.5
+    if mg(u, "melee_hit") < 0.5 && d < reach && abs(mg(u, "y") - mg(f, "y")) < 3.0 * mg(f, "scale") && mg(u, "melee_t") < mg(u, "melee_len") * 0.75 {
+        ms(u, "melee_hit", 1.0)
+        mch_hurt(f, mg(u, "melee_dmg"), mg(u, "melee_kd"), mg(u, "x"), mg(u, "z"), u, "melee")
+    }
+}
+fn mch_contact_hits(u) {
+    bind f = mfoe(u)
+    bind d = mch_dist(u, f)
+    bind dy = abs(mg(u, "y") - mg(f, "y"))
+    bind near = d < mg(u, "rad") + mg(f, "rad") + 1.2 && dy < 3.0
+    # Gearwolf's ram, Magmajor's shoulder charge, Lunamoth's dive kick
+    if mg(u, "ram_t") > 0.0 && mg(u, "ram_hit") < 0.5 && near {
+        ms(u, "ram_hit", 1.0)
+        mch_hurt(f, mw(mgs(u, "id"), "C", "dmg") * mch_dmg_k(u), 1.0, mg(u, "x"), mg(u, "z"), u, "melee")
+    }
+    if mgs(u, "ctrl") == "heavy" && mg(u, "dash_t") > 0.0 && mg(u, "ram_hit") < 0.5 && near {
+        ms(u, "ram_hit", 1.0)
+        mch_hurt(f, 75.0 * mch_dmg_k(u), 1.0, mg(u, "x"), mg(u, "z"), u, "melee")
+    }
+    if mg(u, "dive_t") > 0.0 && mg(u, "dive_hit") < 0.5 && d < mg(f, "rad") + 2.0 && dy < 3.5 {
+        ms(u, "dive_hit", 1.0)
+        ms(u, "dive_t", 0.0)
+        ms(u, "vy", 0.0 - 9.0)
+        mch_hurt(f, 140.0 * mch_dmg_k(u), 1.0, mg(u, "x"), mg(u, "z"), u, "melee")
+    }
+    # Magmajor's quake lands
+    if mg(u, "quake") > 0.5 && mg(u, "ground") > 0.5 && mg(u, "vy") >= 0.0 {
+        ms(u, "quake", 0.0)
+        mch_proj_new(u, "wave", mg(u, "x"), mg(u, "y") - 0.3, mg(u, "z"), 0.0, 0.0, 0.0, 0.75, mg(u, "quake_dmg"), 0.0, 1.0, c_rgb(255.0, 138.0, 0.0), 1.0, 0.0)
+        mch_shake(0.45)
+        mch_sfx_at("quake", mg(u, "x"), mg(u, "y"), mg(u, "z"), 1.0)
+    }
+}
+
+# ── damage ────────────────────────────────────────────────────────────────────
+fn mch_superarmor(v) {
+    if mg(v, "anchor") > 0.5 || mg(v, "od_t") > 0.0 && mgs(v, "ctrl") == "boss" { return true }
+    if mgs(v, "ctrl") == "heavy" && (mg(v, "fire_l") > 0.0 || mg(v, "fire_r") > 0.0 || mg(v, "dash_t") > 0.0 || mg(v, "quake") > 0.5) { return true }
+    return false
+}
+fn mch_hurt(v, dmg, kd, sx, sz, a, kind) {
+    if !mch_alive(v) || mg(v, "inv_t") > 0.0 || mg(v, "down_t") > 0.0 || st_get("mch_phase", "") != "fight" { return 0.0 }
+    # guarding: melee bounces off the front; shots lose most of their bite
+    bind front = cos(ang_wrap(atan2(sx - mg(v, "x"), sz - mg(v, "z")) - mg(v, "yaw"))) > 0.2
+    if mg(v, "guard") > 0.5 && front {
+        if kind == "melee" {
+            mch_sfx_at("guard", mg(v, "x"), mg(v, "y"), mg(v, "z"), 1.0)
+            mch_fx_burst(mg(v, "x"), mg(v, "y") - 2.0, mg(v, "z"), c_rgb(150.0, 220.0, 255.0), 10.0, 1.0)
+            ms(a, "hit_t", 0.4)
+            ms(a, "melee_t", 0.0)
+            ms(v, "od", min(100.0, mg(v, "od") + 6.0))
+            return 0.0
+        }
+        bind dmg = dmg * 0.4
+        bind kd = 0.0
+        mch_sfx_at("guard", mg(v, "x"), mg(v, "y"), mg(v, "z"), 0.7)
+    }
+    if mg(v, "anchor") > 0.5 { bind dmg = dmg * 0.55 }
+    bind dmg = floor(dmg)
+    ms(v, "hp", max(0.0, mg(v, "hp") - dmg))
+    ms(v, "flash", 0.12)
+    ms(v, "od", min(100.0, mg(v, "od") + dmg * 0.09))
+    ms(a, "od", min(100.0, mg(a, "od") + dmg * 0.06))
+    ms(a, "dmg_dealt", mg(a, "dmg_dealt") + dmg)
+    ms(a, "combo", mg(a, "combo") + 1.0)
+    ms(a, "combo_t", 1.6)
+    ms(v, "last_dmg", dmg)
+    ms(v, "last_dmg_t", st_get("game_t", 0.0))
+    bind hit_snd = sel(dmg >= 90.0, "hit_heavy", "hit")
+    mch_sfx_at(hit_snd, mg(v, "x"), mg(v, "y"), mg(v, "z"), 1.0)
+    mch_fx_burst(mg(v, "x"), mg(v, "y") - 2.0 * mg(v, "scale"), mg(v, "z"), c_rgb(255.0, 220.0, 120.0), 6.0 + dmg * 0.06, 0.9)
+    mch_rumble(mgs(v, "dev"), 0.4 + min(0.6, dmg / 200.0), 0.6, 120.0 + dmg)
+    mch_rumble(mgs(a, "dev"), 0.1, 0.3, 60.0)
+    if mg(a, "combo") >= 4.0 && mg(a, "combo") < 4.5 { mch_announce("combo") }
+    bind dx = mg(v, "x") - sx
+    bind dz = mg(v, "z") - sz
+    bind dl = max(0.01, sqrt(dx * dx + dz * dz))
+    if mg(v, "hp") <= 0.0 {
+        mch_ko(v, a, dx / dl, dz / dl)
+        return dmg
+    }
+    if kd > 0.5 || dmg >= 125.0 {
+        if mch_superarmor(v) && kd < 0.5 { return dmg }
+        mch_knockdown(v, dx / dl, dz / dl)
+        mch_shake(0.25)
+        return dmg
+    }
+    if mch_superarmor(v) { return dmg }
+    if dmg >= 22.0 {
+        ms(v, "hit_t", clampf(0.16 + dmg * 0.003, 0.18, 0.4))
+        ms(v, "dash_t", 0.0)
+        ms(v, "melee_t", 0.0)
+        ms(v, "vx", dx / dl * 6.0) ms(v, "vz", dz / dl * 6.0)
+        ms(v, "scope", 0.0) ms(v, "charge_l", 0.0) ms(v, "charge_r", 0.0)
+    }
+    return dmg
+}
+fn mch_knockdown(v, nx, nz) {
+    ms(v, "down_t", 1.5)
+    ms(v, "inv_t", 2.1)
+    ms(v, "dash_t", 0.0)
+    ms(v, "melee_t", 0.0)
+    ms(v, "dive_t", 0.0)
+    ms(v, "ram_t", 0.0)
+    ms(v, "scope", 0.0)
+    ms(v, "vx", nx * 14.0) ms(v, "vz", nz * 14.0)
+    ms(v, "vy", 0.0 - 9.0)
+    ms(v, "ground", 0.0)
+    ms(v, "anchor", 0.0)
+    mch_sfx_at("down", mg(v, "x"), mg(v, "y"), mg(v, "z"), 1.0)
+}
+fn mch_ko(v, a, nx, nz) {
+    ms(v, "st", "dead")
+    ms(v, "vx", nx * 16.0) ms(v, "vz", nz * 16.0)
+    ms(v, "vy", 0.0 - 11.0)
+    ms(v, "ground", 0.0)
+    ms(v, "down_t", 99.0)
+    mch_fx_explode(mg(v, "x"), mg(v, "y") - 2.0, mg(v, "z"), 3.0)
+    mch_shake(0.8)
+    mch_freeze(0.6)
+    st_set("mch_slowmo", 1.4)
+    mch_round_ko(v, a)
+}
+fn mch_freeze(t) { st_set("mch_freeze", max(st_get("mch_freeze", 0.0), t)) }
+fn mch_banner_unit(u, txt) {
+    st_set("mch_ubanner." + num_str(u), txt)
+    st_set("mch_ubanner_t." + num_str(u), 1.6)
+}
+
+# ── projectiles: ids in "mpj", fields "pj<n>.<k>" ─────────────────────────────
+fn pk(i, k) { return "pj" + num_str(i) + "." + k }
+fn pg(i, k) { return st_get("pj" + num_str(i) + "." + k, 0.0) }
+fn pgs(i, k) { return st_get("pj" + num_str(i) + "." + k, "") }
+fn ps(i, k, v) { st_set("pj" + num_str(i) + "." + k, v) }
+fn mch_proj_clear() {
+    st_set("mpj", [])
+    st_set("mbm", [])
+    st_set("msw", [])
+    bind keys = ["mfx_x", "mfx_y", "mfx_z", "mfx_t", "mfx_life", "mfx_size", "mfx_col", "mfx_kind", "mfx_vx", "mfx_vy", "mfx_vz"]
+    bind i = 0.0
+    while i < len(keys) { st_set(list_get(keys, i), []) bind i = i + 1.0 }
+}
+fn mch_proj_new(ow, kind, x, y, z, vx, vy, vz, life, dmg, home, size, col, kd, blast) {
+    bind ids = st_get("mpj", [])
+    if len(ids) > 90.0 { return 0.0 - 1.0 }
+    bind i = st_get("mpj_next", 0.0)
+    st_set("mpj_next", i + 1.0)
+    st_set("mpj", list_push(ids, i))
+    ps(i, "kind", kind) ps(i, "ow", ow)
+    ps(i, "x", x) ps(i, "y", y) ps(i, "z", z)
+    ps(i, "vx", vx) ps(i, "vy", vy) ps(i, "vz", vz)
+    ps(i, "life", life) ps(i, "t", 0.0)
+    ps(i, "dmg", dmg) ps(i, "home", home) ps(i, "size", size) ps(i, "col", col)
+    ps(i, "kd", kd) ps(i, "blast", blast)
+    ps(i, "st", 0.0) ps(i, "r", 1.0) ps(i, "hit", 0.0)
+    # aimed at the decoy when the foe has one out and fooled us
+    bind f = mfoe(ow)
+    ps(i, "decoy", sel(mg(f, "decoy_t") > 0.0 && rnd() < 0.75, 1.0, 0.0))
+    return i
+}
+fn mch_proj_kill(i) { ps(i, "dead", 1.0) }
+fn mch_proj_step(dt) {
+    bind ids = st_get("mpj", [])
+    bind keep = list_new()
+    bind k = 0.0
+    while k < len(ids) {
+        bind i = list_get(ids, k)
+        if pg(i, "dead") < 0.5 { mch_proj_one(i, dt) }
+        if pg(i, "dead") < 0.5 { bind keep = list_push(keep, i) }
+        bind k = k + 1.0
+    }
+    st_set("mpj", keep)
+}
+fn mch_proj_one(i, dt) {
+    bind kind = pgs(i, "kind")
+    bind ow = pg(i, "ow")
+    bind f = mfoe(ow)
+    bind t = pg(i, "t") + dt
+    ps(i, "t", t)
+    bind x = pg(i, "x") bind y = pg(i, "y") bind z = pg(i, "z")
+    bind vx = pg(i, "vx") bind vy = pg(i, "vy") bind vz = pg(i, "vz")
+    bind size = pg(i, "size")
+    if t > pg(i, "life") {
+        if kind == "fist" { mch_fist_return(i, dt) return 0.0 }
+        if pg(i, "blast") > 0.0 && kind != "mine" { mch_explode(i, x, y, z) }
+        mch_proj_kill(i)
+        return 0.0
+    }
+    # target point (the decoy if it fell for one)
+    bind tx = mg(f, "x") bind ty = mg(f, "y") - 1.9 * mg(f, "scale") bind tz = mg(f, "z")
+    if pg(i, "decoy") > 0.5 && mg(f, "decoy_t") > 0.0 { bind tx = mg(f, "dx") bind ty = 0.0 - 2.0 bind tz = mg(f, "dz") }
+    if kind == "ring" || kind == "wave" {
+        mch_ring_step(i, dt, x, y, z, vx, vz, tx, ty, tz)
+        return 0.0
+    }
+    if kind == "fist" && pg(i, "st") > 0.5 { mch_fist_return(i, dt) return 0.0 }
+    # homing: strong at first, broken by a dash, blind to a cloak
+    bind home = pg(i, "home")
+    if home > 0.0 && t < 1.6 && mg(f, "cloak_t") <= 0.0 && mg(f, "blink_t") <= 0.0 {
+        if mg(f, "dash_t") > 0.0 && kind == "shot" { bind home = home * 0.25 }
+        bind sp = sqrt(vx * vx + vy * vy + vz * vz)
+        bind dx = tx - x bind dy = ty - y bind dz = tz - z
+        bind dl = max(0.01, sqrt(dx * dx + dy * dy + dz * dz))
+        bind kk = min(1.0, home * dt)
+        bind nvx = vx / max(0.01, sp) * (1.0 - kk) + dx / dl * kk
+        bind nvy = vy / max(0.01, sp) * (1.0 - kk) + dy / dl * kk
+        bind nvz = vz / max(0.01, sp) * (1.0 - kk) + dz / dl * kk
+        bind nl = max(0.001, sqrt(nvx * nvx + nvy * nvy + nvz * nvz))
+        bind vx = nvx / nl * sp bind vy = nvy / nl * sp bind vz = nvz / nl * sp
+        if kind == "torp" { bind vy = 0.0 }
+    }
+    if kind == "arc" { bind vy = vy + 30.0 * dt }
+    if kind == "flame" {
+        bind vx = vx * max(0.0, 1.0 - 1.5 * dt) bind vz = vz * max(0.0, 1.0 - 1.5 * dt)
+        bind vy = vy - 4.0 * dt
+        ps(i, "size", size + dt * 2.6)
+    }
+    if kind == "mine" {
+        # armed after half a second; goes off when a foe comes close on the ground
+        if t > 0.6 {
+            bind dx = mg(f, "x") - x bind dz = mg(f, "z") - z
+            if dx * dx + dz * dz < 6.5 && mg(f, "y") > y - 3.0 { mch_explode(i, x, y, z) mch_proj_kill(i) }
+        }
+        return 0.0
+    }
+    bind nx = x + vx * dt bind ny = y + vy * dt bind nz = z + vz * dt
+    if kind == "torp" {
+        bind fl = mch_floor_at(nx, nz, y + 0.6)
+        bind ny = fl - 0.45
+        if rnd() < 0.3 { mch_fx_add(1.0, x, fl - 0.1, z, 0.6, 0.6, c_rgb(200.0, 230.0, 240.0)) }
+    }
+    # cover
+    bind bt = mch_ray_block(x, y, z, nx, ny, nz)
+    if bt < 1.0 {
+        bind hx = x + (nx - x) * bt bind hy = y + (ny - y) * bt bind hz = z + (nz - z) * bt
+        if pg(i, "blast") > 0.0 { mch_explode(i, hx, hy, hz) } else { mch_fx_burst(hx, hy, hz, pg(i, "col"), 5.0, 0.6) mch_sfx_at("ping", hx, hy, hz, 0.5) }
+        if kind == "fist" { ps(i, "st", 1.0) ps(i, "x", hx) ps(i, "y", hy) ps(i, "z", hz) return 0.0 }
+        mch_proj_kill(i)
+        return 0.0
+    }
+    # floor
+    if ny > 0.0 && ny >= mch_floor_at(nx, nz, y) {
+        if pg(i, "blast") > 0.0 { mch_explode(i, nx, mch_floor_at(nx, nz, y), nz) mch_proj_kill(i) return 0.0 }
+        if kind == "shot" || kind == "flame" { mch_fx_burst(nx, ny, nz, pg(i, "col"), 3.0, 0.5) mch_proj_kill(i) return 0.0 }
+    }
+    ps(i, "x", nx) ps(i, "y", ny) ps(i, "z", nz)
+    ps(i, "vx", vx) ps(i, "vy", vy) ps(i, "vz", vz)
+    # shields in the way: Kaleido's orbiting bits, Magmajor's wall
+    if mch_shield_block(f, i, nx, ny, nz) { return 0.0 }
+    # the decoy pops
+    if pg(i, "decoy") > 0.5 && mg(f, "decoy_t") > 0.0 {
+        bind dx = mg(f, "dx") - nx bind dz = mg(f, "dz") - nz
+        if dx * dx + dz * dz < 2.2 && ny > 0.0 - 4.0 {
+            ms(f, "decoy_t", 0.0)
+            mch_fx_burst(nx, ny, nz, c_rgb(120.0, 230.0, 255.0), 14.0, 1.3)
+            mch_sfx_at("pop", nx, ny, nz, 0.9)
+            mch_proj_kill(i)
+            return 0.0
+        }
+    }
+    # the foe's body: a vertical capsule
+    if mch_body_hit(f, nx, ny, nz, size) {
+        if kind == "flame" {
+            if st_get("game_t", 0.0) - mg(f, "flame_hit") > 0.09 {
+                ms(f, "flame_hit", st_get("game_t", 0.0))
+                mch_hurt(f, pg(i, "dmg"), 0.0, x, z, ow, "flame")
+            }
+            mch_proj_kill(i)
+            return 0.0
+        }
+        if pg(i, "blast") > 0.0 { mch_explode(i, nx, ny, nz) }
+        else { mch_hurt(f, pg(i, "dmg"), pg(i, "kd"), x, z, ow, kind) }
+        if kind == "fist" { ps(i, "st", 1.0) return 0.0 }
+        mch_proj_kill(i)
+    }
+}
+fn mch_body_hit(f, x, y, z, size) {
+    if !mch_alive(f) || mg(f, "blink_t") > 0.0 { return false }
+    bind dx = mg(f, "x") - x
+    bind dz = mg(f, "z") - z
+    bind r = mg(f, "rad") * 1.05 + size * 0.6
+    if dx * dx + dz * dz > r * r { return false }
+    bind top = mg(f, "y") - 3.4 * mg(f, "scale")
+    if mgs(f, "ctrl") == "hover" { bind top = mg(f, "y") - 2.4 }
+    if mgs(f, "ctrl") == "drive" { bind top = mg(f, "y") - 2.2 }
+    return y > top - size && y < mg(f, "y") + size + 0.2
+}
+fn mch_shield_block(f, i, x, y, z) {
+    if mgs(f, "ctrl") == "bits" && mg(f, "bits_mode") > 2.5 {
+        bind b = 0.0
+        while b < 4.0 {
+            bind bp = st_get("mbit" + num_str(f) + "." + num_str(b), [])
+            if len(bp) > 2.5 {
+                bind dx = list_get(bp, 0) - x bind dy = list_get(bp, 1) - y bind dz = list_get(bp, 2) - z
+                if dx * dx + dy * dy + dz * dz < 1.6 {
+                    mch_fx_burst(x, y, z, c_rgb(140.0, 255.0, 255.0), 8.0, 0.8)
+                    mch_sfx_at("shield", x, y, z, 0.7)
+                    ms(f, "bits_hp", mg(f, "bits_hp") - 1.0)
+                    if mg(f, "bits_hp") <= 0.0 { ms(f, "bits_mode", 2.0) }
+                    mch_proj_kill(i)
+                    return true
+                }
+            }
+            bind b = b + 1.0
+        }
+    }
+    if mg(f, "wall_on") > 0.5 {
+        bind yaw = mg(f, "yaw")
+        bind wx = mg(f, "x") + sin(yaw) * 2.0
+        bind wz = mg(f, "z") + cos(yaw) * 2.0
+        bind dx = x - wx bind dz = z - wz
+        if dx * dx + dz * dz < 5.5 && y > mg(f, "y") - 4.5 {
+            mch_fx_burst(x, y, z, c_rgb(255.0, 140.0, 40.0), 8.0, 0.8)
+            mch_sfx_at("guard", x, y, z, 0.8)
+            ms(f, "wallhp", max(0.0, mg(f, "wallhp") - pg(i, "dmg") * 0.15))
+            mch_proj_kill(i)
+            return true
+        }
+    }
+    return false
+}
+fn mch_explode(i, x, y, z) {
+    bind r = pg(i, "blast")
+    bind ow = pg(i, "ow")
+    bind f = mfoe(ow)
+    mch_fx_explode(x, y, z, r * 0.6)
+    mch_sfx_at(sel(r > 3.2, "explode_big", "explode"), x, y, z, 1.0)
+    mch_shake(clampf(0.5 - sqrt((x - cam_x()) * (x - cam_x()) + (z - cam_z()) * (z - cam_z())) * 0.01, 0.05, 0.4))
+    bind dx = mg(f, "x") - x bind dy = (mg(f, "y") - 1.5) - y bind dz = mg(f, "z") - z
+    bind d = sqrt(dx * dx + dy * dy + dz * dz)
+    if d < r + mg(f, "rad") {
+        bind k = clampf(1.2 - d / (r + mg(f, "rad")), 0.45, 1.0)
+        mch_hurt(f, pg(i, "dmg") * k, sel(k > 0.6, pg(i, "kd"), 0.0), x, z, ow, "blast")
+    }
+}
+# expanding rings: Petal's blossom (it travels) and Magmajor's quake (stays, ground only)
+fn mch_ring_step(i, dt, x, y, z, vx, vz, tx, ty, tz) {
+    bind kind = pgs(i, "kind")
+    bind t = pg(i, "t")
+    bind life = pg(i, "life")
+    bind r = sel(kind == "wave", 1.0 + t * 22.0, 1.2 + sin(min(1.0, t / life) * 3.14159) * 3.6)
+    ps(i, "r", r)
+    bind nx = x + vx * dt bind nz = z + vz * dt
+    if kind == "ring" {
+        # drift toward the target
+        bind dx = tx - nx bind dz = tz - nz
+        bind dl = max(0.01, sqrt(dx * dx + dz * dz))
+        bind vx = vx + dx / dl * 10.0 * dt bind vz = vz + dz / dl * 10.0 * dt
+        ps(i, "vx", vx) ps(i, "vz", vz)
+        ps(i, "y", y + (ty + 0.4 - y) * min(1.0, 2.0 * dt))
+    }
+    ps(i, "x", nx) ps(i, "z", nz)
+    if pg(i, "hit") > 0.5 { return 0.0 }
+    bind f = mfoe(pg(i, "ow"))
+    bind dx = mg(f, "x") - nx bind dz = mg(f, "z") - nz
+    bind d = sqrt(dx * dx + dz * dz)
+    bind band = sel(kind == "wave", 1.6, 1.3) + mg(f, "rad")
+    bind hy = abs(mg(f, "y") - 1.6 - pg(i, "y"))
+    if kind == "wave" {
+        # a shockwave only catches feet on the ground
+        if d < r + band * 0.5 && d > r - band && mg(f, "ground") > 0.5 && mg(f, "y") > pg(i, "y") - 1.0 {
+            ps(i, "hit", 1.0)
+            mch_hurt(f, pg(i, "dmg"), pg(i, "kd"), nx, nz, pg(i, "ow"), "blast")
+        }
+        return 0.0
+    }
+    if d < r + band && hy < 2.6 {
+        ps(i, "hit", 1.0)
+        mch_hurt(f, pg(i, "dmg"), pg(i, "kd"), nx, nz, pg(i, "ow"), "ring")
+        mch_proj_kill(i)
+    }
+}
+fn mch_fist_return(i, dt) {
+    bind ow = pg(i, "ow")
+    ps(i, "st", 1.0)
+    bind p = mch_mark(ow, mgs(ow, "id"), "muzzle_r", 0.0)
+    if len(p) < 2.5 { bind p = [mg(ow, "x"), mg(ow, "y") - 2.0, mg(ow, "z")] }
+    bind dx = list_get(p, 0) - pg(i, "x") bind dy = list_get(p, 1) - pg(i, "y") bind dz = list_get(p, 2) - pg(i, "z")
+    bind dl = sqrt(dx * dx + dy * dy + dz * dz)
+    if dl < 1.5 || pg(i, "t") > pg(i, "life") + 3.0 {
+        ms(ow, "fist_out", 0.0)
+        mch_sfx_at("clank", pg(i, "x"), pg(i, "y"), pg(i, "z"), 0.7)
+        mch_proj_kill(i)
+        return 0.0
+    }
+    bind sp = 42.0
+    ps(i, "vx", dx / dl * sp) ps(i, "vy", dy / dl * sp) ps(i, "vz", dz / dl * sp)
+    ps(i, "x", pg(i, "x") + dx / dl * sp * dt)
+    ps(i, "y", pg(i, "y") + dy / dl * sp * dt)
+    ps(i, "z", pg(i, "z") + dz / dl * sp * dt)
+}
+
+# ── beams: hitscan flashes ("mbm") and swept beams ("msw") ────────────────────
+fn mch_beam_vis(ax, ay, az, bx, by, bz, col, w, life) {
+    st_set("mbm", list_push(st_get("mbm", []), [ax, ay, az, bx, by, bz, col, w, 0.0, life]))
+}
+fn mch_beam_new(u, kind, wind, dur, dmg, range, w) {
+    st_set("msw", list_push(st_get("msw", []), [u, kind, 0.0, wind, dur, dmg, range, w, 0.0, 0.0, 0.0, 0.0]))
+}
+fn mch_beam_step(dt) {
+    bind out = list_new()
+    bind bms = st_get("mbm", [])
+    bind k = 0.0
+    while k < len(bms) {
+        bind b = list_get(bms, k)
+        bind t = list_get(b, 8) + dt
+        if t < list_get(b, 9) { bind out = list_push(out, l_set_at(b, 8.0, t)) }
+        bind k = k + 1.0
+    }
+    st_set("mbm", out)
+    bind out = list_new()
+    bind sws = st_get("msw", [])
+    bind k = 0.0
+    while k < len(sws) {
+        bind b = mch_sweep_one(list_get(sws, k), dt)
+        if len(b) > 0.5 { bind out = list_push(out, b) }
+        bind k = k + 1.0
+    }
+    st_set("msw", out)
+}
+# a swept beam: [u, kind, t, wind, dur, dmg, range, w, tick, ex, ey, ez]
+fn mch_sweep_one(b, dt) {
+    bind u = list_get(b, 0)
+    bind kind = list_get(b, 1)
+    bind t = list_get(b, 2) + dt
+    bind wind = list_get(b, 3)
+    bind dur = list_get(b, 4)
+    bind range = list_get(b, 6)
+    if !mch_alive(u) || mg(u, "hit_t") > 0.0 || mg(u, "down_t") > 0.0 { ms(u, "fire_c", 0.0) return [] }
+    if t > wind + dur + 0.05 { return [] }
+    bind b = l_set_at(b, 2.0, t)
+    bind p = mch_muzzle(u, "C")
+    if t < wind {
+        # charging: keep facing, glow grows
+        if rnd() < 0.5 { mch_fx_add(0.0, list_get(p, 0) + (rnd() - 0.5) * 2.0, list_get(p, 1) + (rnd() - 0.5) * 2.0, list_get(p, 2) + (rnd() - 0.5) * 2.0, 0.4, 0.3, mch_mcol(mgs(u, "id"))) }
+        return b
+    }
+    bind f = mfoe(u)
+    bind tp = mch_target_pt(u)
+    bind first = list_get(b, 9) == 0.0 && list_get(b, 10) == 0.0
+    bind k = clampf((t - wind) / max(0.01, dur), 0.0, 1.0)
+    bind ex = 0.0 bind ey = 0.0 bind ez = 0.0
+    if kind == "corona" {
+        # one straight blast where the frame faces
+        bind d = mch_aim_dir(u, p, 0.35)
+        if first {
+            bind ex = list_get(p, 0) + list_get(d, 0) * range
+            bind ey = list_get(p, 1) + list_get(d, 1) * range
+            bind ez = list_get(p, 2) + list_get(d, 2) * range
+            mch_sfx_at("laser", list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.0)
+            mch_shake(0.3)
+        } else {
+            bind ex = list_get(b, 9) bind ey = list_get(b, 10) bind ez = list_get(b, 11)
+        }
+    } else {
+        # sweep: from short of the target across it (moth from above, the seraph sideways)
+        bind yaw = mg(u, "fyaw")
+        bind sweep = (k - 0.5) * sel(kind == "rainbeam", 1.0, 0.0)
+        bind ax = list_get(tp, 0) + cos(yaw) * sweep * 14.0
+        bind az = list_get(tp, 2) - sin(yaw) * sweep * 14.0
+        bind ay = list_get(tp, 1)
+        if kind == "lunarray" {
+            bind fx = list_get(p, 0) + (list_get(tp, 0) - list_get(p, 0)) * (0.55 + k * 0.6)
+            bind fz = list_get(p, 2) + (list_get(tp, 2) - list_get(p, 2)) * (0.55 + k * 0.6)
+            bind ax = fx bind az = fz bind ay = mch_floor_at(fx, fz, 0.0 - 1.0) + 0.0
+        }
+        bind dx = ax - list_get(p, 0) bind dy = ay - list_get(p, 1) bind dz = az - list_get(p, 2)
+        bind dl = max(0.01, sqrt(dx * dx + dy * dy + dz * dz))
+        bind ex = list_get(p, 0) + dx / dl * range
+        bind ey = list_get(p, 1) + dy / dl * range
+        bind ez = list_get(p, 2) + dz / dl * range
+        if first { mch_sfx_at("laser", list_get(p, 0), list_get(p, 1), list_get(p, 2), 1.0) }
+    }
+    # stop at cover and at the floor
+    bind bt = mch_ray_block(list_get(p, 0), list_get(p, 1), list_get(p, 2), ex, ey, ez)
+    if ey > 0.0 {
+        bind ft = (0.0 - list_get(p, 1)) / max(0.001, ey - list_get(p, 1))
+        if ft > 0.0 { bind bt = min(bt, ft) }
+    }
+    bind hx = list_get(p, 0) + (ex - list_get(p, 0)) * bt
+    bind hy = list_get(p, 1) + (ey - list_get(p, 1)) * bt
+    bind hz = list_get(p, 2) + (ez - list_get(p, 2)) * bt
+    bind b = l_set_at(l_set_at(l_set_at(b, 9.0, ex), 10.0, ey), 11.0, ez)
+    st_set("msw_draw." + num_str(u), [list_get(p, 0), list_get(p, 1), list_get(p, 2), hx, hy, hz, list_get(b, 7), kind, k])
+    st_set("msw_draw_t." + num_str(u), st_get("game_t", 0.0))
+    if bt < 1.0 && rnd() < 0.6 { mch_fx_burst(hx, hy, hz, c_rgb(255.0, 230.0, 160.0), 3.0, 0.7) }
+    # damage: corona once, sweeps in ticks
+    bind tick = list_get(b, 8) - dt
+    if tick <= 0.0 {
+        bind d = mch_seg_dist(mg(f, "x"), mg(f, "y") - 1.8 * mg(f, "scale"), mg(f, "z"), list_get(p, 0), list_get(p, 1), list_get(p, 2), hx, hy, hz)
+        if d < list_get(b, 7) + mg(f, "rad") {
+            if kind == "corona" {
+                if list_get(b, 8) > 0.0 - 50.0 { mch_hurt(f, list_get(b, 5), 1.0, list_get(p, 0), list_get(p, 2), u, "beam") }
+                bind tick = 0.0 - 99.0
+            } else {
+                mch_hurt(f, list_get(b, 5), 0.0, list_get(p, 0), list_get(p, 2), u, "beam")
+                bind tick = 0.1
+            }
+        } else if kind != "corona" { bind tick = 0.0 }
+    }
+    return l_set_at(b, 8.0, tick)
+}
+fn mch_seg_dist(px, py, pz, ax, ay, az, bx, by, bz) {
+    bind dx = bx - ax bind dy = by - ay bind dz = bz - az
+    bind l2 = max(0.0001, dx * dx + dy * dy + dz * dz)
+    bind t = clampf(((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / l2, 0.0, 1.0)
+    bind qx = ax + dx * t - px bind qy = ay + dy * t - py bind qz = az + dz * t - pz
+    return sqrt(qx * qx + qy * qy + qz * qz)
+}
+
+# ── Kaleido's bits ────────────────────────────────────────────────────────────
+fn mch_bits_reset(u) {
+    ms(u, "bits_mode", 0.0)
+    bind b = 0.0
+    while b < 4.0 { st_set("mbit" + num_str(u) + "." + num_str(b), [mg(u, "x"), mg(u, "y") - 2.5, mg(u, "z"), 0.0]) bind b = b + 1.0 }
+}
+fn mch_bits_hidden(u, hide) {
+    # docked bits sit on the back ring, drawn by the rig like any part
+    return hide
+}
+fn mch_bits_center(u) {
+    bind cx = 0.0 bind cy = 0.0 bind cz = 0.0
+    bind b = 0.0
+    while b < 4.0 {
+        bind bp = st_get("mbit" + num_str(u) + "." + num_str(b), [0.0, 0.0, 0.0, 0.0])
+        bind cx = cx + list_get(bp, 0) bind cy = cy + list_get(bp, 1) bind cz = cz + list_get(bp, 2)
+        bind b = b + 1.0
+    }
+    return [cx / 4.0, cy / 4.0, cz / 4.0]
+}
+fn mch_bits_step(u, dt) {
+    if mgs(u, "ctrl") != "bits" { return 0.0 }
+    bind mode = mg(u, "bits_mode")
+    bind t = st_get("game_t", 0.0)
+    bind f = mfoe(u)
+    if mode > 0.5 && mode < 1.5 || mode > 2.5 {
+        ms(u, "bits_t", mg(u, "bits_t") - dt)
+        if mg(u, "bits_t") <= 0.0 { ms(u, "bits_mode", 2.0) bind mode = 2.0 }
+    }
+    if !mch_alive(u) { ms(u, "bits_mode", 2.0) bind mode = 2.0 }
+    bind yaw = mg(u, "yaw")
+    bind fire = false
+    if mode > 0.5 && mode < 1.5 {
+        ms(u, "bits_fire", mg(u, "bits_fire") - dt)
+        if mg(u, "bits_fire") <= 0.0 { ms(u, "bits_fire", mwx(mgs(u, "id"), "R", "rate", 0.7)) bind fire = true }
+    }
+    # formation angle: the right stick turns it
+    ms(u, "bits_ang", mg(u, "bits_ang") + mg(u, "ax2") * 2.0 * dt)
+    bind docked = 0.0
+    bind b = 0.0
+    while b < 4.0 {
+        bind key = "mbit" + num_str(u) + "." + num_str(b)
+        bind bp = st_get(key, [mg(u, "x"), mg(u, "y") - 2.5, mg(u, "z"), 0.0])
+        bind gx = 0.0 bind gy = 0.0 bind gz = 0.0
+        bind ga = b * 1.5708
+        bind spd = 9.0
+        if mode < 0.5 || mode > 1.5 && mode < 2.5 {
+            # docked on the back ring (or flying home)
+            bind ra = ga + 0.785
+            bind bx = cos(ra) * 0.72 bind by = sin(ra) * 0.72
+            bind back = 0.0 - 0.55
+            bind gx = mg(u, "x") + cos(yaw) * bx + sin(yaw) * back
+            bind gz = mg(u, "z") - sin(yaw) * bx + cos(yaw) * back
+            bind gy = mg(u, "y") - 2.5 * mg(u, "scale") - by
+            bind spd = 14.0
+        } else if mode < 1.5 {
+            # around the target, rotating slowly
+            bind a = ga + mg(u, "bits_ang") + t * 0.6
+            bind gx = mg(f, "x") + sin(a) * 7.5
+            bind gz = mg(f, "z") + cos(a) * 7.5
+            bind gy = mg(f, "y") - 4.5 - sin(t * 2.0 + b) * 0.6
+            bind spd = 5.0
+        } else {
+            # shield: orbit close
+            bind a = ga + t * 4.0
+            bind gx = mg(u, "x") + sin(a) * 2.2
+            bind gz = mg(u, "z") + cos(a) * 2.2
+            bind gy = mg(u, "y") - 2.0 + sin(t * 3.0 + b) * 0.5
+            bind spd = 16.0
+        }
+        bind k = min(1.0, spd * dt)
+        bind nx = list_get(bp, 0) + (gx - list_get(bp, 0)) * k
+        bind ny = list_get(bp, 1) + (gy - list_get(bp, 1)) * k
+        bind nz = list_get(bp, 2) + (gz - list_get(bp, 2)) * k
+        bind face = sel(mode > 0.5 && mode < 1.5, atan2(mg(f, "x") - nx, mg(f, "z") - nz), yaw)
+        st_set(key, [nx, ny, nz, face])
+        bind dd = (gx - nx) * (gx - nx) + (gz - nz) * (gz - nz)
+        if dd < 0.2 { bind docked = docked + 1.0 }
+        if fire && mch_alive(f) {
+            bind dx = mg(f, "x") - nx bind dy = mg(f, "y") - 1.8 - ny bind dz = mg(f, "z") - nz
+            bind dl = max(0.01, sqrt(dx * dx + dy * dy + dz * dz))
+            mch_proj_new(u, "shot", nx, ny, nz, dx / dl * 48.0, dy / dl * 48.0, dz / dl * 48.0, 1.5, mw(mgs(u, "id"), "R", "dmg") * mch_dmg_k(u), 0.3, 0.25, list_get([c_rgb(46.0, 230.0, 255.0), c_rgb(255.0, 63.0, 216.0), c_rgb(255.0, 224.0, 58.0), c_rgb(90.0, 255.0, 150.0)], b), 0.0, 0.0)
+        }
+        bind b = b + 1.0
+    }
+    if fire { mch_sfx_at("bit_shot", mg(f, "x"), mg(f, "y"), mg(f, "z"), 0.6) }
+    if mode > 1.5 && mode < 2.5 && docked > 3.5 { ms(u, "bits_mode", 0.0) }
+    bind b = 0.0
+    while b < 4.0 {
+        mq(u, "bit" + num_str(b), 0.0, 0.0, t * sel(mode > 0.5, 6.0, 0.0))
+        bind b = b + 1.0
+    }
+}
+
+# ── particles: lists "mfx_*" (kind 0 glow, 1 smoke, 2 ring, 3 spark, 4 fire) ──
+fn mch_fx_add(kind, x, y, z, size, life, col) {
+    if len(st_get("mfx_x", [])) > 220.0 { return 0.0 }
+    st_set("mfx_kind", list_push(st_get("mfx_kind", []), kind))
+    st_set("mfx_x", list_push(st_get("mfx_x", []), x))
+    st_set("mfx_y", list_push(st_get("mfx_y", []), y))
+    st_set("mfx_z", list_push(st_get("mfx_z", []), z))
+    st_set("mfx_t", list_push(st_get("mfx_t", []), 0.0))
+    st_set("mfx_life", list_push(st_get("mfx_life", []), life))
+    st_set("mfx_size", list_push(st_get("mfx_size", []), size))
+    st_set("mfx_col", list_push(st_get("mfx_col", []), col))
+    st_set("mfx_vx", list_push(st_get("mfx_vx", []), (rnd() - 0.5) * size * 6.0))
+    st_set("mfx_vy", list_push(st_get("mfx_vy", []), 0.0 - rnd() * size * 4.0))
+    st_set("mfx_vz", list_push(st_get("mfx_vz", []), (rnd() - 0.5) * size * 6.0))
+}
+fn mch_fx_burst(x, y, z, col, n, size) {
+    bind k = 0.0
+    while k < n {
+        mch_fx_add(3.0, x, y, z, size * (0.3 + rnd() * 0.4), 0.3 + rnd() * 0.3, col)
+        bind k = k + 1.0
+    }
+    mch_fx_add(0.0, x, y, z, size * 1.8, 0.18, col)
+}
+fn mch_fx_ring(x, y, z, col, size) { mch_fx_add(2.0, x, y - 0.1, z, size, 0.5, col) }
+fn mch_fx_dust(x, y, z, size) {
+    bind k = 0.0
+    while k < 3.0 {
+        mch_fx_add(1.0, x + (rnd() - 0.5) * 1.6, y - 0.3, z + (rnd() - 0.5) * 1.6, size * (0.8 + rnd()), 0.7, c_rgb(210.0, 160.0, 120.0))
+        bind k = k + 1.0
+    }
+}
+fn mch_fx_explode(x, y, z, size) {
+    mch_fx_add(0.0, x, y, z, size * 3.0, 0.3, c_rgb(255.0, 240.0, 200.0))
+    bind k = 0.0
+    while k < 8.0 {
+        mch_fx_add(4.0, x + (rnd() - 0.5) * size, y + (rnd() - 0.5) * size, z + (rnd() - 0.5) * size, size * (0.8 + rnd() * 0.8), 0.5 + rnd() * 0.4, c_rgb(255.0, 140.0 + rnd() * 80.0, 40.0))
+        bind k = k + 1.0
+    }
+    bind k = 0.0
+    while k < 5.0 {
+        mch_fx_add(1.0, x + (rnd() - 0.5) * size, y - rnd() * size, z + (rnd() - 0.5) * size, size * 1.2, 1.2, c_rgb(90.0, 80.0, 80.0))
+        bind k = k + 1.0
+    }
+    mch_fx_ring(x, min(y, mch_floor_at(x, z, y)), z, c_rgb(255.0, 200.0, 120.0), size * 1.5)
+}
+fn mch_fx_step(dt) {
+    bind kinds = st_get("mfx_kind", []) bind xs = st_get("mfx_x", []) bind ys = st_get("mfx_y", []) bind zs = st_get("mfx_z", [])
+    bind ts = st_get("mfx_t", []) bind ls = st_get("mfx_life", []) bind ss = st_get("mfx_size", []) bind cs = st_get("mfx_col", [])
+    bind vxs = st_get("mfx_vx", []) bind vys = st_get("mfx_vy", []) bind vzs = st_get("mfx_vz", [])
+    bind nk = list_new() bind nx = list_new() bind ny = list_new() bind nz = list_new() bind nt = list_new() bind nl = list_new()
+    bind nsz = list_new() bind nc = list_new() bind nvx = list_new() bind nvy = list_new() bind nvz = list_new()
+    bind i = 0.0
+    while i < len(xs) {
+        bind t = list_get(ts, i) + dt
+        if t < list_get(ls, i) {
+            bind kind = list_get(kinds, i)
+            bind vy = list_get(vys, i)
+            if kind == 3.0 { bind vy = vy + 18.0 * dt }
+            if kind == 1.0 || kind == 4.0 { bind vy = vy - 1.5 * dt }
+            bind nk = list_push(nk, kind)
+            bind nx = list_push(nx, list_get(xs, i) + list_get(vxs, i) * dt)
+            bind ny = list_push(ny, list_get(ys, i) + vy * dt)
+            bind nz = list_push(nz, list_get(zs, i) + list_get(vzs, i) * dt)
+            bind nt = list_push(nt, t) bind nl = list_push(nl, list_get(ls, i)) bind nsz = list_push(nsz, list_get(ss, i)) bind nc = list_push(nc, list_get(cs, i))
+            bind nvx = list_push(nvx, list_get(vxs, i)) bind nvy = list_push(nvy, vy) bind nvz = list_push(nvz, list_get(vzs, i))
+        }
+        bind i = i + 1.0
+    }
+    st_set("mfx_kind", nk) st_set("mfx_x", nx) st_set("mfx_y", ny) st_set("mfx_z", nz) st_set("mfx_t", nt) st_set("mfx_life", nl)
+    st_set("mfx_size", nsz) st_set("mfx_col", nc) st_set("mfx_vx", nvx) st_set("mfx_vy", nvy) st_set("mfx_vz", nvz)
+}

@@ -1,0 +1,569 @@
+# rt_mech_hud.ling - LingMecha 2D: the fight HUD (armor, three weapon gauges, special meter, Prism Drive, lock-on
+# reticle, radar, banners) and every menu / overlay screen.
+
+fn mch_c(r, g, b) { return c_rgb(r, g, b) }
+fn mch_hud(x, y, w, h) {
+    if !mch_on() { return 0.0 }
+    bind t = st_get("game_t", 0.0)
+    if mch_scr() == "title" { mch_ui_draw(x, y, w, h, t) }
+    else {
+        mch_fight_hud(x, y, w, h, t)
+        bind ov = st_get("mch_ov", "")
+        if ov != "" { mch_ov_draw(ov, x, y, w, h, t) }
+    }
+    # toast
+    if st_get("mch_toast_t", 0.0) > 0.0 {
+        st_set("mch_toast_t", st_get("mch_toast_t", 0.0) - game_dt())
+        bind s = st_get("mch_toast", "")
+        bind sz = max(12.0, h * 0.024)
+        bind tw = g_text_w(sz, s) + 30.0
+        g_rrect_a(x + (w - tw) * 0.5, y + h * 0.12, tw, sz + 14.0, 6.0, C_BG_DEEP, 0.85)
+        g_text_c(x + w * 0.5, y + h * 0.12 + 7.0, sz, C_YELLOW, s)
+    }
+    bind f = st_get("mch_fade", 0.0)
+    if f > 0.01 { g_rect_a(x, y, w, h, 0.0, f) }
+}
+fn mch_banner(s, dur) {
+    st_set("mch_banner", s)
+    st_set("mch_banner_t", 0.0)
+    st_set("mch_banner_d", dur)
+}
+# big outlined text
+fn mch_big(cx, y, size, c, s, a) {
+    bind tw = g_text_w(size, s)
+    bind x = cx - tw * 0.5
+    bind o = max(2.0, size * 0.06)
+    g_text_a_c(cx - o, y, size, 0.0, s, a)
+    g_text_a_c(cx + o, y, size, 0.0, s, a)
+    g_text_a_c(cx, y - o, size, 0.0, s, a)
+    g_text_a_c(cx, y + o + 1.0, size, 0.0, s, a)
+    g_text_a_c(cx, y, size, c, s, a)
+}
+
+# ── the fight HUD ─────────────────────────────────────────────────────────────
+fn mch_fight_hud(x, y, w, h, t) {
+    if mch_scr() != "fight" { return 0.0 }
+    bind cam = st_get("mch_cam", "p0")
+    bind me = sel(cam == "p1", 1.0, 0.0)
+    bind duel = cam == "duel"
+    # lock-on reticle on the foe (or both in a duel view)
+    if !duel { mch_reticle(me, x, y, w, h, t) }
+    if mg(me, "scope") > 0.5 && !duel { mch_scope_view(me, x, y, w, h, t) }
+    mch_armor_panel(0.0, x + 16.0, y + 14.0, w * 0.38, h, false, t)
+    mch_armor_panel(1.0, x + w - 16.0 - w * 0.38, y + 14.0, w * 0.38, h, true, t)
+    # timer
+    bind tm = st_get("mch_timer", 99.0)
+    bind ts = max(22.0, h * 0.06)
+    bind tcx = x + w * 0.5
+    g_rrect_a(tcx - ts * 1.05, y + 10.0, ts * 2.1, ts * 1.25, 8.0, C_BG_DEEP, 0.75)
+    g_rframe(tcx - ts * 1.05, y + 10.0, ts * 2.1, ts * 1.25, 8.0, mch_c(255.0, 200.0, 90.0))
+    bind tstr = sel(st_get("mch_mode", "") == "training", "--", num_str(ceil(tm)))
+    g_text_c(tcx, y + 10.0 + ts * 0.12, ts, sel(tm < 10.0 && floor(t * 4.0) % 2.0 < 0.5, C_RED, C_TEXT_STRONG), tstr)
+    # gauges: player 1 bottom left; player 2 bottom right when a person flies it (or in duel view)
+    mch_gauges(0.0, x + 16.0, y + h - 16.0, w, h, false, t)
+    if duel || mg(1.0, "cpu") < 0.5 { mch_gauges(1.0, x + w - 16.0, y + h - 16.0, w, h, true, t) }
+    if !duel && mg(1.0, "cpu") > 0.5 { mch_radar(me, x + w - h * 0.13, y + h - h * 0.13, h * 0.105, t) }
+    # combo counter
+    bind k = 0.0
+    while k < 2.0 {
+        if mg(k, "combo") >= 2.0 && mg(k, "combo_t") > 0.0 {
+            bind cs = max(16.0, h * 0.04)
+            bind cx = sel(k < 0.5, x + w * 0.2, x + w * 0.8)
+            mch_big(cx, y + h * 0.22, cs, mch_c(255.0, 220.0, 80.0), num_str(mg(k, "combo")) + " HITS", min(1.0, mg(k, "combo_t") * 2.0))
+        }
+        if st_get("mch_ubanner_t." + num_str(k), 0.0) > 0.0 {
+            bind cs = max(14.0, h * 0.032)
+            bind cx = sel(k < 0.5, x + w * 0.22, x + w * 0.78)
+            mch_big(cx, y + h * 0.28, cs, c_hsv_m(t), st_get("mch_ubanner." + num_str(k), ""), min(1.0, st_get("mch_ubanner_t." + num_str(k), 0.0)))
+        }
+        bind k = k + 1.0
+    }
+    # incoming-fire alert
+    if !duel && mch_ai_threat(me) > 0.5 && mch_alive(me) && floor(t * 6.0) % 2.0 < 0.5 {
+        bind s = max(13.0, h * 0.026)
+        mch_big(x + w * 0.5, y + h * 0.64, s, C_RED, "! ALERT !", 1.0)
+    }
+    # banner
+    bind b = st_get("mch_banner", "")
+    bind bt = st_get("mch_banner_t", 0.0)
+    bind bd = st_get("mch_banner_d", 1.0)
+    if b != "" && bt < bd {
+        bind a = clampf(min(bt * 6.0, (bd - bt) * 4.0), 0.0, 1.0)
+        bind sz = max(34.0, h * 0.11) * (1.0 + max(0.0, 0.15 - bt) * 2.0)
+        bind col = mch_c(255.0, 230.0, 120.0)
+        if b == "ENGAGE!" { bind col = c_hsv_m(t * 2.0) }
+        if b == "K.O." { bind col = mch_c(255.0, 80.0, 80.0) }
+        g_rect_a(x, y + h * 0.42 - sz * 0.25, w, sz * 1.5, 0.0, a * 0.35)
+        mch_big(x + w * 0.5, y + h * 0.42, sz, col, b, a)
+    }
+    # intro card: the two frames face off
+    bind card = 1.5 + st_get("mch_intro_off", 0.0)
+    if st_get("mch_phase", "") == "intro" && st_get("mch_pt", 0.0) < card {
+        bind a = clampf((card - st_get("mch_pt", 0.0)) * 2.0, 0.0, 1.0)
+        bind s = max(16.0, h * 0.04)
+        mch_big(x + w * 0.27, y + h * 0.72, s, mch_mcol(mgs(0.0, "id")), mch_name(mgs(0.0, "id")), a)
+        mch_big(x + w * 0.5, y + h * 0.72, s, C_TEXT_STRONG, "VS", a)
+        mch_big(x + w * 0.73, y + h * 0.72, s, mch_mcol(mgs(1.0, "id")), mch_name(mgs(1.0, "id")), a)
+        bind st = mch_t("stages", st_get("mch_stage", ""), "name")
+        if st != "" { g_text_a_c(x + w * 0.5, y + h * 0.8, max(12.0, h * 0.024), C_TEXT, st, a) }
+    }
+}
+fn mch_armor_panel(u, px, py, pw, h, right, t) {
+    bind id = mgs(u, "id")
+    bind col = mch_mcol(id)
+    bind hp = mg(u, "hp")
+    bind mx = max(1.0, mg(u, "hpmax"))
+    bind k = clampf(hp / mx, 0.0, 1.0)
+    bind bh = max(14.0, h * 0.026)
+    bind ns = max(12.0, h * 0.022)
+    # name + pilot
+    bind nm = mch_name(id)
+    bind pl = mch_t("mechs", id, "pilot")
+    g_rrect_a(px - 8.0, py - 6.0, pw + 16.0, ns + max(14.0, h * 0.026) + 40.0, 8.0, C_BG_DEEP, 0.45)
+    if right {
+        g_text_r(px + pw, py, ns, col, nm)
+        g_text_r(px + pw - g_text_w(ns, nm) - 12.0, py + ns * 0.2, ns * 0.8, C_TEXT_DIM, pl)
+    } else {
+        g_text(px, py, ns, col, nm)
+        g_text(px + g_text_w(ns, nm) + 12.0, py + ns * 0.2, ns * 0.8, C_TEXT_DIM, pl)
+    }
+    bind by = py + ns + 6.0
+    g_rect_a(px - 2.0, by - 2.0, pw + 4.0, bh + 4.0, 0.0, 0.7)
+    # the delayed red "chip" bar
+    bind chip = mg(u, "hp_chip")
+    if chip < k { bind chip = k }
+    bind chip = chip - game_dt() * 0.35
+    if chip < k { bind chip = k }
+    ms(u, "hp_chip", chip)
+    bind segs = 20.0
+    bind sw = pw / segs
+    bind i = 0.0
+    while i < segs {
+        bind f = (i + 1.0) / segs
+        bind sx = sel(right, px + pw - (i + 1.0) * sw, px + i * sw)
+        bind c = col
+        if k < 0.3 { bind c = sel(floor(t * 5.0) % 2.0 < 0.5, C_RED, mch_c(255.0, 140.0, 60.0)) }
+        if f <= k + 0.0001 { g_rect(sx + 1.0, by, sw - 2.0, bh, c) }
+        else if f <= chip + 0.0001 { g_rect(sx + 1.0, by, sw - 2.0, bh, mch_c(200.0, 50.0, 50.0)) }
+        else { g_rect_a(sx + 1.0, by, sw - 2.0, bh, C_LINE, 0.6) }
+        bind i = i + 1.0
+    }
+    bind hs = num_str(floor(hp))
+    if right { g_text(px, by + bh + 4.0, ns * 0.85, C_TEXT_STRONG, hs) } else { g_text_r(px + pw, by + bh + 4.0, ns * 0.85, C_TEXT_STRONG, hs) }
+    # round wins
+    bind wins = st_get("mch_wins" + num_str(u), 0.0)
+    bind j = 0.0
+    while j < 2.0 {
+        bind cx = sel(right, px + pw - 10.0 - j * 22.0, px + 10.0 + j * 22.0)
+        bind cy = by + bh + 14.0
+        g_disc(cx, cy, 7.0, C_BG_DEEP)
+        if j < wins { g_disc(cx, cy, 5.0, mch_c(255.0, 215.0, 80.0)) } else { g_ring(cx, cy, 5.0, C_TEXT_DIM) }
+        bind j = j + 1.0
+    }
+    if mg(u, "cpu") > 0.5 {
+        bind cs = "CPU " + num_str(floor(mg(u, "cpu")))
+        if right { g_text(px + 60.0, by + bh + 6.0, ns * 0.7, C_TEXT_DIM, cs) } else { g_text_r(px + pw - 60.0, by + bh + 6.0, ns * 0.7, C_TEXT_DIM, cs) }
+    }
+}
+# three weapon gauges (L C R), the frame's special meter and Prism Drive
+fn mch_gauges(u, ax, ay, w, h, right, t) {
+    bind id = mgs(u, "id")
+    bind gh = h * 0.13
+    bind gw = max(12.0, h * 0.022)
+    bind gap = gw * 0.8
+    bind ns = max(10.0, h * 0.016)
+    bind slots = ["L", "C", "R"]
+    bind names = [mch_t("mechs", id, "lw"), mch_t("mechs", id, "cw"), mch_t("mechs", id, "rw")]
+    bind total = 3.0 * gw + 2.0 * gap
+    bind x0 = sel(right, ax - total - 14.0 - w * 0.17, ax)
+    bind ytop = ay - gh - ns * 2.6
+    g_rrect_a(x0 - 8.0, ytop - 8.0, total + 16.0 + w * 0.17, gh + ns * 2.6 + 12.0, 8.0, C_BG_DEEP, 0.55)
+    bind i = 0.0
+    while i < 3.0 {
+        bind s = list_get(slots, i)
+        bind gv = clampf(mg(u, mch_slot_g(s)) / 100.0, 0.0, 1.0)
+        bind cost = mw(id, s, "cost") / 100.0
+        bind gx = x0 + i * (gw + gap)
+        bind gy = ytop
+        g_rect(gx, gy, gw, gh, C_BG_DEEP)
+        bind c = sel(gv >= cost, sel(i == 1.0, mch_c(255.0, 200.0, 80.0), mch_c(90.0, 220.0, 255.0)), mch_c(200.0, 80.0, 80.0))
+        if gv >= 0.999 { bind c = c_mix(c, mch_c(255.0, 255.0, 255.0), 0.3 + sin(t * 6.0) * 0.2) }
+        g_rect(gx + 2.0, gy + 2.0 + (gh - 4.0) * (1.0 - gv), gw - 4.0, (gh - 4.0) * gv, c)
+        # the cost tick
+        g_rect(gx, gy + gh * (1.0 - cost), gw, 2.0, C_TEXT_STRONG)
+        g_text_c(gx + gw * 0.5, gy + gh + 4.0, ns, C_TEXT_STRONG, s)
+        bind i = i + 1.0
+    }
+    # weapon names
+    bind nx = x0 + total + 14.0
+    bind ny = ytop
+    bind i = 0.0
+    while i < 3.0 {
+        bind lab = list_get(["L  ", "C  ", "R  "], i) + list_get(names, i)
+        g_text(nx, ny + i * (ns + 6.0), ns, sel(mg(u, mch_slot_g(list_get(slots, i))) >= mw(id, list_get(slots, i), "cost"), C_TEXT, C_TEXT_DIM), lab)
+        bind i = i + 1.0
+    }
+    # special meter
+    bind sm = mch_special_meter(u)
+    bind sy = ny + 3.0 * (ns + 6.0) + 2.0
+    bind sw = w * 0.13
+    g_text(nx, sy, ns * 0.9, C_TEXT_DIM, list_get(sm, 0))
+    g_rect(nx, sy + ns + 3.0, sw, 6.0, C_BG_DEEP)
+    g_rect(nx, sy + ns + 3.0, sw * clampf(list_get(sm, 1), 0.0, 1.0), 6.0, list_get(sm, 2))
+    # Prism Drive
+    bind od = mg(u, "od") / 100.0
+    bind oy = sy + ns + 14.0
+    bind odt = mg(u, "od_t")
+    bind lab = sel(odt > 0.0, "PRISM DRIVE " + num_str(ceil(odt)), sel(od >= 1.0, "PRISM DRIVE READY", "PRISM"))
+    g_text(nx, oy, ns * 0.9, sel(od >= 1.0 || odt > 0.0, c_hsv_m(t * 0.8), C_TEXT_DIM), lab)
+    g_rect(nx, oy + ns + 3.0, sw, 6.0, C_BG_DEEP)
+    bind fillk = sel(odt > 0.0, odt / 8.0, od)
+    g_rect(nx, oy + ns + 3.0, sw * clampf(fillk, 0.0, 1.0), 6.0, sel(od >= 1.0 || odt > 0.0, c_hsv_m(t * 0.8 + 0.3), mch_c(200.0, 160.0, 255.0)))
+}
+# [label, 0..1, colour] for the frame's own resource
+fn mch_special_meter(u) {
+    bind ctrl = mgs(u, "ctrl")
+    bind cd = mg(u, "abil_cd")
+    if ctrl == "flyer" { return ["WING FUEL", mg(u, "fuel") / 100.0, mch_c(200.0, 170.0, 255.0)] }
+    if ctrl == "drive" { return [sel(mg(u, "drift") > 0.5, "NITRO  DRIFT!", "NITRO"), mg(u, "nitro") / 100.0, mch_c(140.0, 240.0, 60.0)] }
+    if ctrl == "blink" { return [sel(mg(u, "cloak_t") > 0.0, "CLOAKED", "BLINK x" + num_str(floor(mg(u, "charges")))), mg(u, "charges") / 3.0, mch_c(90.0, 220.0, 255.0)] }
+    if ctrl == "heavy" { return [sel(mg(u, "wall_on") > 0.5, "MAGMA WALL UP", "MAGMA WALL"), mg(u, "wallhp") / 100.0, mch_c(255.0, 138.0, 0.0)] }
+    if ctrl == "hover" { return [sel(mg(u, "anchor") > 0.5, "ANCHORED", "ANCHOR (RB)"), sel(mg(u, "anchor") > 0.5, 1.0, 0.3), mch_c(24.0, 181.0, 168.0)] }
+    if ctrl == "bits" {
+        bind m = mg(u, "bits_mode")
+        return [sel(m < 0.5, "BITS DOCKED", sel(m < 1.5, "BITS OUT", sel(m < 2.5, "BITS RETURNING", "BIT SHIELD"))), sel(m < 0.5, 1.0, mg(u, "bits_t") / 4.5), mch_c(255.0, 63.0, 216.0)]
+    }
+    if ctrl == "lancer" { return ["AIR STEPS " + num_str(3.0 - mg(u, "jumps")), 1.0 - cd / 1.1, mch_c(255.0, 111.0, 181.0)] }
+    return [sel(cd > 0.0, mch_t("mechs", mgs(u, "id"), "abil"), mch_t("mechs", mgs(u, "id"), "abil") + " READY"), 1.0 - cd / 4.5, mch_mcol(mgs(u, "id"))]
+}
+fn mch_reticle(me, x, y, w, h, t) {
+    bind f = mfoe(me)
+    if !mch_alive(f) && mgs(f, "st") != "win" { return 0.0 }
+    bind fx = mg(f, "x") bind fy = mg(f, "y") - 2.0 * mg(f, "scale") bind fz = mg(f, "z")
+    bind p = cam_project(fx, fy, fz)
+    bind d = mch_dist(me, f)
+    bind lost = mg(f, "cloak_t") > 0.0
+    bind sz = clampf(1600.0 / max(1.0, list_get(p, 2) + 2.0) * 0.06, 18.0, 60.0)
+    bind sx = list_get(p, 0)
+    bind sy = list_get(p, 1)
+    if !cam_visible(list_get(p, 2)) || sx < x || sx > x + w || sy < y || sy > y + h {
+        # off screen: an arrow at the edge toward the foe
+        bind a = ang_wrap(mch_yaw_to(me, f) - st_get("cam_yaw", 0.0))
+        bind ax = x + w * 0.5 + sin(a) * w * 0.38
+        bind ay = y + h * 0.5 - cos(a) * h * 0.36
+        bind c = sel(lost, C_TEXT_DIM, mch_c(255.0, 80.0, 80.0))
+        g_tri(ax + sin(a) * 16.0, ay - cos(a) * 16.0, ax + cos(a) * 9.0, ay + sin(a) * 9.0, ax - cos(a) * 9.0, ay - sin(a) * 9.0, c)
+        return 0.0
+    }
+    bind los = mch_los(me, f)
+    bind c = sel(lost, C_TEXT_DIM, sel(los, mch_c(120.0, 255.0, 150.0), mch_c(255.0, 210.0, 80.0)))
+    if abs(ang_wrap(mch_yaw_to(me, f) - mg(me, "fyaw"))) > 0.7 { bind c = mch_c(255.0, 120.0, 80.0) }
+    bind spin = t * 2.0
+    bind k = 0.0
+    while k < 4.0 {
+        bind a = spin + k * 1.5708
+        bind cx = sx + cos(a) * sz
+        bind cy = sy + sin(a) * sz
+        g_line(cx, cy, cx - cos(a + 0.5) * sz * 0.4, cy - sin(a + 0.5) * sz * 0.4, c)
+        g_line(cx, cy, cx - cos(a - 0.5) * sz * 0.4, cy - sin(a - 0.5) * sz * 0.4, c)
+        bind k = k + 1.0
+    }
+    g_ring(sx, sy, sz * 0.25, c)
+    bind ns = max(10.0, h * 0.017)
+    g_text(sx + sz + 6.0, sy - ns, ns, c, sel(lost, "LOST", num_str(floor(d * 10.0)) + "m"))
+    # damage just dealt pops near the reticle
+    if st_get("game_t", 0.0) - mg(f, "last_dmg_t") < 0.6 && mg(f, "last_dmg") > 0.0 {
+        bind a = 1.0 - (st_get("game_t", 0.0) - mg(f, "last_dmg_t")) / 0.6
+        g_text_a_c(sx, sy - sz - ns * 2.0 - (1.0 - a) * 20.0, ns * 1.3, mch_c(255.0, 230.0, 120.0), num_str(mg(f, "last_dmg")), a)
+    }
+}
+fn mch_scope_view(me, x, y, w, h, t) {
+    bind k = clampf(mg(me, "charge_r") / 1.4, 0.0, 1.0)
+    bind cx = x + w * 0.5
+    bind cy = y + h * 0.5
+    bind r = h * 0.42
+    # vignette
+    g_rect_a(x, y, cx - r - x, h, 0.0, 0.6)
+    g_rect_a(cx + r, y, x + w - cx - r, h, 0.0, 0.6)
+    g_ring(cx, cy, r, mch_c(120.0, 255.0, 200.0))
+    g_line(cx - r, cy, cx + r, cy, mch_c(120.0, 255.0, 200.0))
+    g_line(cx, cy - r, cx, cy + r, mch_c(120.0, 255.0, 200.0))
+    bind ns = max(12.0, h * 0.022)
+    g_text_c(cx, cy + r * 0.6, ns, sel(k >= 1.0, c_hsv_m(t * 2.0), mch_c(120.0, 255.0, 200.0)), sel(k >= 1.0, "FULL CHARGE", "CHARGE " + num_str(floor(k * 100.0)) + "%"))
+    g_rect(cx - r * 0.5, cy + r * 0.72, r * k, 6.0, mch_c(120.0, 255.0, 200.0))
+}
+fn mch_radar(me, cx, cy, r, t) {
+    g_disc_a(cx, cy, r, C_BG_DEEP, 0.6)
+    g_ring(cx, cy, r, mch_c(120.0, 255.0, 150.0))
+    g_ring(cx, cy, r * 0.5, mch_c(60.0, 120.0, 80.0))
+    bind scale = r / 60.0
+    bind yaw = st_get("cam_yaw", 0.0)
+    bind mx = mg(me, "x") bind mz = mg(me, "z")
+    # cover
+    bind xs = st_get("mw_x", []) bind zs = st_get("mw_z", [])
+    bind i = 0.0
+    while i < len(xs) {
+        bind p = mch_radar_pt(list_get(xs, i) - mx, list_get(zs, i) - mz, yaw, scale)
+        if list_get(p, 0) * list_get(p, 0) + list_get(p, 1) * list_get(p, 1) < r * r { g_rect_a(cx + list_get(p, 0) - 2.0, cy + list_get(p, 1) - 2.0, 4.0, 4.0, mch_c(120.0, 200.0, 140.0), 0.7) }
+        bind i = i + 1.0
+    }
+    # shots
+    bind ids = st_get("mpj", [])
+    bind i = 0.0
+    while i < len(ids) {
+        bind j = list_get(ids, i)
+        bind p = mch_radar_pt(pg(j, "x") - mx, pg(j, "z") - mz, yaw, scale)
+        if list_get(p, 0) * list_get(p, 0) + list_get(p, 1) * list_get(p, 1) < r * r { g_rect(cx + list_get(p, 0) - 1.0, cy + list_get(p, 1) - 1.0, 2.0, 2.0, sel(pg(j, "ow") == me, mch_c(150.0, 200.0, 255.0), C_RED)) }
+        bind i = i + 1.0
+    }
+    bind f = mfoe(me)
+    if mg(f, "cloak_t") <= 0.0 {
+        bind p = mch_radar_pt(mg(f, "x") - mx, mg(f, "z") - mz, yaw, scale)
+        bind px = list_get(p, 0) bind py = list_get(p, 1)
+        bind pl = sqrt(px * px + py * py)
+        if pl > r - 4.0 { bind px = px / pl * (r - 4.0) bind py = py / pl * (r - 4.0) }
+        g_disc(cx + px, cy + py, 5.0, mch_mcol(mgs(f, "id")))
+        g_ring(cx + px, cy + py, 6.0, C_TEXT_STRONG)
+    }
+    g_tri(cx, cy - 7.0, cx - 5.0, cy + 5.0, cx + 5.0, cy + 5.0, mch_mcol(mgs(me, "id")))
+}
+fn mch_radar_pt(dx, dz, yaw, scale) {
+    bind c = cos(yaw) bind s = sin(yaw)
+    bind rx = dx * c - dz * s
+    bind rz = dx * s + dz * c
+    return [rx * scale, 0.0 - rz * scale]
+}
+
+# ── menus (title scene) ───────────────────────────────────────────────────────
+fn mch_logo(cx, cy, s, t) {
+    bind title = "LINGMECHA"
+    bind tw = g_text_w(s, title)
+    bind x = cx - tw * 0.5
+    bind i = 0.0
+    while i < str_len(title) {
+        bind ch = str_slice(title, i, 1.0)
+        bind cw = g_text_w(s, ch)
+        bind bob = sin(t * 2.0 + i * 0.5) * s * 0.03
+        g_text(x + 3.0, cy + bob + 4.0, s, 0.0, ch)
+        g_text(x, cy + bob, s, c_hsv_m(i / 9.0 + t * 0.08), ch)
+        bind x = x + cw
+        bind i = i + 1.0
+    }
+    g_text_c(cx, cy + s * 1.08, s * 0.32, C_TEXT_STRONG, "P R I S M   F R A M E S")
+    g_text_c(cx, cy + s * 1.5, s * 0.2, C_TEXT_DIM, "a Rainbo DMT Studio game")
+}
+fn mch_ui_draw(x, y, w, h, t) {
+    bind s = mch_ui()
+    if s == "press" || s == "main" || s == "options" {
+        g_rect_a(x, y, w, h * 0.42, 0.0, 0.25)
+        mch_logo(x + w * 0.5, y + h * 0.1, max(40.0, h * 0.11), t)
+    }
+    if s == "press" {
+        if floor(t * 1.6) % 2.0 < 0.5 { mch_big(x + w * 0.5, y + h * 0.78, max(18.0, h * 0.035), C_TEXT_STRONG, "PRESS START", 1.0) }
+        g_text_c(x + w * 0.5, y + h - 30.0, 12.0, C_TEXT_DIM, "Gamepad recommended   ·   Keyboard: WASD move, J / K / L fire, Space jump, Shift dash")
+        return 0.0
+    }
+    if s == "main" {
+        mch_menu_list(mch_main_items(), x + w * 0.5, y + h * 0.56, h, t, [])
+        bind help = ["Seven duels across the red planet, then the Rainbo Seraph.", "Two pilots on one screen, or you against the CPU.", "No clock, a dummy that heals: learn a frame.", "CPU level, sound, rumble, camera.", "Back to the desktop."]
+        g_text_c(x + w * 0.5, y + h - 40.0, max(12.0, h * 0.02), C_TEXT_DIM, list_get(help, st_get("mch_menu_i", 0.0)))
+        return 0.0
+    }
+    if s == "options" {
+        mch_menu_list(mch_options_rows(), x + w * 0.5, y + h * 0.5, h, t, [])
+        g_text_c(x + w * 0.5, y + h - 40.0, max(12.0, h * 0.02), C_TEXT_DIM, "Left / right to change")
+        return 0.0
+    }
+    if s == "select" { mch_select_draw(x, y, w, h, t) return 0.0 }
+    if s == "stage" {
+        bind ids = mch_stage_ids()
+        bind names = list_new()
+        bind i = 0.0
+        while i < len(ids) { bind names = list_push(names, mch_t("stages", list_get(ids, i), "name")) bind i = i + 1.0 }
+        mch_big(x + w * 0.5, y + h * 0.1, max(24.0, h * 0.05), C_TEXT_STRONG, "CHOOSE THE ARENA", 1.0)
+        mch_menu_list(names, x + w * 0.5, y + h * 0.26, h, t, [])
+        bind sid = list_get(ids, st_get("mch_menu_i", 0.0))
+        g_text_wrap(x + w * 0.2, y + h * 0.8, w * 0.6, max(12.0, h * 0.022), C_TEXT, mch_t("stages", sid, "brief"))
+    }
+}
+fn mch_menu_list(items, cx, y0, h, t, dim) {
+    bind sz = max(16.0, h * 0.034)
+    bind i = 0.0
+    while i < len(items) {
+        bind on = i == st_get("mch_menu_i", 0.0)
+        bind yy = y0 + i * sz * 1.55
+        bind s = list_get(items, i)
+        if on {
+            bind tw = g_text_w(sz, s) + 60.0
+            g_rrect_a(cx - tw * 0.5, yy - 6.0, tw, sz + 12.0, 8.0, c_hsv_m(t * 0.2), 0.3)
+            g_text_c(cx - tw * 0.5 + 16.0, yy, sz, C_TEXT_STRONG, ">")
+        }
+        mch_big(cx, yy, sz, sel(on, C_TEXT_STRONG, C_TEXT_DIM), s, 1.0)
+        bind i = i + 1.0
+    }
+}
+fn mch_select_draw(x, y, w, h, t) {
+    bind r = mch_roster()
+    bind n = len(r)
+    bind mode = st_get("mch_mode", "")
+    bind head = sel(st_get("mch_rival_pick", 0.0) > 0.5, "CHOOSE YOUR RIVAL", "CHOOSE YOUR FRAME")
+    mch_big(x + w * 0.5, y + 14.0, max(22.0, h * 0.045), C_TEXT_STRONG, head, 1.0)
+    g_text_c(x + w * 0.5, y + 14.0 + max(22.0, h * 0.045) + 6.0, max(11.0, h * 0.019), C_TEXT_DIM, sel(mode == "arcade", "ARCADE", sel(mode == "training", "TRAINING", sel(st_get("mch_sel_dev1", "") == "", "VERSUS  ·  a second gamepad joins with A", "VERSUS  ·  2 PLAYERS"))))
+    # the grid at the bottom
+    bind cs = min(w * 0.06, h * 0.085)
+    bind cols = 3.0
+    bind gx = x + 24.0
+    bind gy = y + h - (ceil(n / cols)) * cs * 1.08 - 12.0
+    bind i = 0.0
+    while i < n {
+        bind id = list_get(r, i)
+        bind cx = gx + (i % cols) * cs * 1.1
+        bind cy = gy + floor(i / cols) * cs * 1.08
+        bind col = mch_mcol(id)
+        g_rrect_a(cx, cy, cs, cs, 6.0, col, 0.35)
+        g_rrect_a(cx + 4.0, cy + 4.0, cs - 8.0, cs - 8.0, 5.0, C_BG_DEEP, 0.7)
+        bind nm = mch_name(id)
+        g_text_c(cx + cs * 0.5, cy + cs * 0.38, max(9.0, cs * 0.14), col, str_slice(nm, 0.0, min(str_len(nm), 9.0)))
+        g_text_c(cx + cs * 0.5, cy + cs * 0.62, max(8.0, cs * 0.11), C_TEXT_DIM, str_upper(mch_t("mechs", id, "style")))
+        if i == st_get("mch_c0", 0.0) && st_get("mch_rival_pick", 0.0) < 0.5 { g_rframe(cx - 2.0, cy - 2.0, cs + 4.0, cs + 4.0, 7.0, c_hsv_m(t)) g_text(cx + 4.0, cy + 2.0, 11.0, C_TEXT_STRONG, "1P") }
+        if i == st_get("mch_c1", 0.0) && (st_get("mch_rival_pick", 0.0) > 0.5 || st_get("mch_sel_dev1", "") != "") { g_rframe(cx - 5.0, cy - 5.0, cs + 10.0, cs + 10.0, 9.0, mch_c(255.0, 90.0, 90.0)) g_text_r(cx + cs - 4.0, cy + 2.0, 11.0, mch_c(255.0, 120.0, 120.0), sel(st_get("mch_sel_dev1", "") == "", "CPU", "2P")) }
+        bind i = i + 1.0
+    }
+    # stat cards
+    bind id0 = sel(st_get("mch_pick0", "") != "", st_get("mch_pick0", ""), list_get(r, st_get("mch_c0", 0.0)))
+    mch_stat_card(id0, x + 20.0, y + h * 0.13, w * 0.3, h, t, "1P")
+    if st_get("mch_mode", "") == "versus" && (st_get("mch_rival_pick", 0.0) > 0.5 || st_get("mch_sel_dev1", "") != "" || st_get("mch_pick1", "") != "") {
+        bind id1 = sel(st_get("mch_pick1", "") != "", st_get("mch_pick1", ""), list_get(r, st_get("mch_c1", 0.0)))
+        mch_stat_card(id1, x + w - 20.0 - w * 0.3, y + h * 0.13, w * 0.3, h, t, sel(st_get("mch_sel_dev1", "") == "", "CPU", "2P"))
+    }
+}
+fn mch_stat_card(id, cx, cy, cw, h, t, who) {
+    bind col = mch_mcol(id)
+    bind ns = max(12.0, h * 0.022)
+    bind ch = ns * 17.0
+    g_rrect_a(cx, cy, cw, ch, 8.0, C_BG_DEEP, 0.72)
+    g_rect(cx, cy, 6.0, ch, col)
+    bind x = cx + 18.0
+    bind y = cy + 10.0
+    g_text(x, y, ns * 1.6, col, mch_name(id))
+    g_text_r(cx + cw - 10.0, y + 4.0, ns, C_TEXT_DIM, who)
+    bind y = y + ns * 2.0
+    g_text(x, y, ns * 0.9, C_TEXT, "Pilot: " + mch_t("mechs", id, "pilot") + "   ·   " + str_upper(mch_t("mechs", id, "style")))
+    bind y = y + ns * 1.6
+    bind stats = [["ARMOR", mch_tn("mechs", id, "hp") / 1400.0], ["SPEED", mch_tn("mechs", id, "speed") / 20.0], ["TURN", mch_tn("mechs", id, "turn") / 4.0], ["DASH", max(0.15, mch_tn("mechs", id, "dash") / 36.0)]]
+    bind i = 0.0
+    while i < len(stats) {
+        bind st = list_get(stats, i)
+        g_text(x, y, ns * 0.85, C_TEXT_DIM, list_get(st, 0))
+        g_rect(x + ns * 5.0, y + ns * 0.3, cw * 0.55, ns * 0.5, C_LINE)
+        g_rect(x + ns * 5.0, y + ns * 0.3, cw * 0.55 * clampf(list_get(st, 1), 0.0, 1.0), ns * 0.5, col)
+        bind y = y + ns * 1.25
+        bind i = i + 1.0
+    }
+    bind y = y + ns * 0.4
+    g_text(x, y, ns * 0.9, C_TEXT_STRONG, "L  " + mch_t("mechs", id, "lw"))
+    g_text(x, y + ns * 1.2, ns * 0.9, C_TEXT_STRONG, "C  " + mch_t("mechs", id, "cw"))
+    g_text(x, y + ns * 2.4, ns * 0.9, C_TEXT_STRONG, "R  " + mch_t("mechs", id, "rw"))
+    g_text(x, y + ns * 3.6, ns * 0.9, col, "RB  " + mch_t("mechs", id, "abil"))
+    g_text_wrap(x, y + ns * 5.0, cw - 30.0, ns * 0.85, C_TEXT, mch_t("mechs", id, "blurb"))
+}
+
+# ── overlays ──────────────────────────────────────────────────────────────────
+fn mch_panel(x, y, w, h) {
+    g_rrect_a(x, y, w, h, 10.0, C_BG_DEEP, 0.86)
+    g_rframe(x, y, w, h, 10.0, mch_c(255.0, 200.0, 90.0))
+}
+fn mch_ov_draw(ov, x, y, w, h, t) {
+    bind ns = max(13.0, h * 0.024)
+    if ov == "brief" {
+        g_rect_a(x, y, w, h, 0.0, 0.45)
+        bind pw = w * 0.62 bind ph = h * 0.56
+        bind px = x + (w - pw) * 0.5 bind py = y + (h - ph) * 0.5
+        mch_panel(px, py, pw, ph)
+        bind i = st_get("mch_arc_i", 0.0)
+        bind lad = st_get("mch_arc_ladder", [])
+        bind opp = st_get("mch_p1_id", "")
+        g_text(px + 24.0, py + 18.0, ns, C_TEXT_DIM, "MISSION " + num_str(i + 1.0) + " / " + num_str(len(lad)))
+        mch_big(px + pw * 0.5, py + 18.0 + ns * 1.6, ns * 2.2, mch_mcol(opp), sel(opp == "rainbo", "FINAL MISSION", mch_t("stages", st_get("mch_stage", ""), "name")), 1.0)
+        g_text_wrap(px + 24.0, py + ns * 6.0, pw - 48.0, ns, C_TEXT, mch_t("stages", st_get("mch_stage", ""), "brief"))
+        g_text(px + 24.0, py + ph - ns * 6.4, ns * 1.2, mch_mcol(opp), "RIVAL: " + mch_name(opp) + "  ·  " + mch_t("mechs", opp, "pilot"))
+        g_text_wrap(px + 24.0, py + ph - ns * 4.8, pw - 48.0, ns * 0.95, C_TEXT_STRONG, "\"" + mch_t("mechs", opp, "blurb") + "\"")
+        if floor(t * 2.0) % 2.0 < 0.5 { g_text_c(px + pw * 0.5, py + ph - ns * 1.8, ns, C_YELLOW, "PRESS A TO LAUNCH") }
+        return 0.0
+    }
+    if ov == "pause" {
+        g_rect_a(x, y, w, h, 0.0, 0.55)
+        if st_get("mch_show_cmds", 0.0) > 0.5 { mch_cmd_list(x, y, w, h, t) return 0.0 }
+        mch_big(x + w * 0.5, y + h * 0.22, max(28.0, h * 0.06), C_TEXT_STRONG, "PAUSED", 1.0)
+        mch_menu_list(mch_pause_items(), x + w * 0.5, y + h * 0.4, h, t, [])
+        return 0.0
+    }
+    if ov == "results" || ov == "continue" || ov == "ending" {
+        g_rect_a(x, y, w, h, 0.0, 0.5)
+        bind mw = st_get("mch_match_winner", 0.0)
+        if ov == "ending" {
+            mch_big(x + w * 0.5, y + h * 0.18, max(30.0, h * 0.07), c_hsv_m(t * 0.5), "THE PRISM IS YOURS", 1.0)
+            bind lines = ["The Rainbo Seraph folds its six wings and lands in the light of the core.", "\"You flew like the colours were yours to keep,\" it says. \"Then keep them.\"", "The red planet's sky turns every colour at once, and the Prism Cup ends with your name on it.", "", "RAINBO SERAPH is now playable.  Thanks for playing LingMecha: Prism Frames.", "", "a Rainbo DMT Studio game  ·  made with LingDev and LingModeler"]
+            bind i = 0.0
+            while i < len(lines) {
+                bind a = clampf(st_get("mch_ov_t", 0.0) * 1.2 - i * 0.4, 0.0, 1.0)
+                g_text_a_c(x + w * 0.5, y + h * 0.34 + i * ns * 1.7, ns, C_TEXT_STRONG, list_get(lines, i), a)
+                bind i = i + 1.0
+            }
+            return 0.0
+        }
+        if ov == "continue" {
+            mch_big(x + w * 0.5, y + h * 0.28, max(30.0, h * 0.07), C_RED, "CONTINUE?", 1.0)
+            mch_big(x + w * 0.5, y + h * 0.42, max(50.0, h * 0.14), C_TEXT_STRONG, num_str(max(0.0, ceil(st_get("mch_cont_n", 0.0)))), 1.0)
+            g_text_c(x + w * 0.5, y + h * 0.66, ns, C_TEXT, "A: fly again     B: give up")
+            return 0.0
+        }
+        bind wtxt = sel(mw < 0.0, "DRAW GAME", mch_name(mgs(mw, "id")) + " WINS THE MATCH")
+        mch_big(x + w * 0.5, y + h * 0.16, max(28.0, h * 0.06), sel(mw < 0.0, C_TEXT_STRONG, mch_mcol(mgs(mw, "id"))), wtxt, 1.0)
+        bind k = 0.0
+        while k < 2.0 {
+            bind cx = x + w * sel(k < 0.5, 0.3, 0.7)
+            g_text_c(cx, y + h * 0.3, ns * 1.2, mch_mcol(mgs(k, "id")), mch_name(mgs(k, "id")))
+            g_text_c(cx, y + h * 0.3 + ns * 1.8, ns, C_TEXT, "Rounds  " + num_str(st_get("mch_wins" + num_str(k), 0.0)))
+            g_text_c(cx, y + h * 0.3 + ns * 3.2, ns, C_TEXT, "Damage dealt  " + num_str(floor(mg(k, "dmg_dealt"))))
+            bind k = k + 1.0
+        }
+        bind arcade = st_get("mch_mode", "") == "arcade"
+        mch_menu_list(sel(arcade, ["NEXT MISSION", "QUIT TO TITLE"], ["REMATCH", "FRAME SELECT", "QUIT TO TITLE"]), x + w * 0.5, y + h * 0.56, h, t, [])
+    }
+}
+fn mch_cmd_list(x, y, w, h, t) {
+    bind ns = max(12.0, h * 0.021)
+    bind id = mgs(0.0, "id")
+    bind pw = w * 0.7 bind ph = h * 0.78
+    bind px = x + (w - pw) * 0.5 bind py = y + (h - ph) * 0.5
+    mch_panel(px, py, pw, ph)
+    mch_big(px + pw * 0.5, py + 14.0, ns * 1.6, mch_mcol(id), mch_name(id) + " - COMMANDS", 1.0)
+    bind rows = [["Move", "Left stick / WASD"], ["Aim formation, mortar range", "Right stick / arrow keys"], ["Left weapon", "LT / J"], ["Right weapon", "RT / L"], ["Centre weapon", "LT + RT together, or LB / K"], ["Jump  (" + mch_jump_note(id) + ")", "A / Space"], ["Dash  (" + mch_dash_note(id) + ")", "B / Shift"], ["Guard (blocks melee from the front)", "X / I"], [mch_t("mechs", id, "abil"), "RB / U"], ["Prism Drive (when the bar is full)", "Y / O"], ["Up close, L and R weapons swing in melee", ""], ["Weapons change with what you fire from: dashing, in the air, standing", ""]]
+    bind i = 0.0
+    while i < len(rows) {
+        bind r = list_get(rows, i)
+        bind yy = py + ns * 3.4 + i * ns * 1.55
+        g_text(px + 30.0, yy, ns, C_TEXT, list_get(r, 0))
+        g_text_r(px + pw - 30.0, yy, ns, C_YELLOW, list_get(r, 1))
+        bind i = i + 1.0
+    }
+    g_text_c(px + pw * 0.5, py + ph - ns * 1.8, ns * 0.9, C_TEXT_DIM, mch_t("mechs", id, "blurb"))
+}
+fn mch_jump_note(id) {
+    bind c = mch_ctrl(id)
+    if c == "flyer" { return "hold to fly on wing fuel" }
+    if c == "lancer" { return "three more steps in the air" }
+    if c == "blink" || c == "boss" { return "hold while falling to glide" }
+    if c == "hover" { return "a short hover hop" }
+    if c == "drive" { return "pounce forward" }
+    return "air-dash once with Dash"
+}
+fn mch_dash_note(id) {
+    bind c = mch_ctrl(id)
+    if c == "blink" { return "a teleport, three charges" }
+    if c == "drive" { return "hold for nitro; the stick steers like a car" }
+    if c == "hover" { return "a boost; the skirt slides" }
+    if c == "heavy" { return "a shoulder charge that hits" }
+    return "hold to stretch it"
+}

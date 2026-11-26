@@ -1,0 +1,173 @@
+# rt_mech_ai.ling - LingMecha CPU pilots (levels 1-8). They write the same virtual pad a player does
+# (ix / iy stick, ax2 / ay2 right stick, i.<button> held), so every control model works for them unchanged.
+
+fn mch_ai_range(id) {
+    if id == "petal" || id == "mag" { return 9.0 }
+    if id == "wolf" { return 14.0 }
+    if id == "tide" { return 30.0 }
+    if id == "zep" { return 38.0 }
+    if id == "moth" { return 22.0 }
+    return 22.0
+}
+fn mch_ai_hold(u, b, on) { ms(u, "ai." + b, sel(on, 1.0, 0.0)) }
+fn mch_ai(u, dt) {
+    bind lv = mg(u, "cpu")
+    bind f = mfoe(u)
+    bind id = mgs(u, "id")
+    bind ctrl = mgs(u, "ctrl")
+    bind t = st_get("game_t", 0.0)
+    # previous held buttons -> this frame's edges come after the decisions
+    bind bs = mch_btns()
+    bind i = 0.0
+    while i < len(bs) { ms(u, "aiw." + list_get(bs, i), mg(u, "i." + list_get(bs, i))) bind i = i + 1.0 }
+    bind d = mch_dist(u, f)
+    bind want = mch_ai_range(id)
+    bind los = mch_los(u, f)
+    bind yaw = mg(u, "yaw")
+    bind face = abs(ang_wrap(mch_yaw_to(u, f) - mg(u, "fyaw")))
+    # the foe's decoy fools the CPU for a while
+    bind fk = "mch_decoy_fool_t." + num_str(u)
+    if st_get(fk, 0.0) > 0.0 {
+        st_set(fk, st_get(fk, 0.0) - dt)
+        if st_get(fk, 0.0) <= 0.0 { st_set("mch_decoy_fool." + num_str(u), 0.0) }
+    }
+    # movement intent, re-thought every so often
+    ms(u, "ai_think", mg(u, "ai_think") - dt)
+    if mg(u, "ai_think") <= 0.0 {
+        ms(u, "ai_think", 0.35 + rnd() * 0.6 - lv * 0.02)
+        if rnd() < 0.35 { ms(u, "ai_side", sel(rnd() < 0.5, 1.0, 0.0 - 1.0)) }
+        bind fwd = 0.0
+        if d > want + 4.0 { bind fwd = 1.0 }
+        if d < want - 4.0 { bind fwd = 0.0 - 1.0 }
+        if !los { bind fwd = 0.6 ms(u, "ai_side", sel(mg(u, "ai_side") > 0.0, 1.0, 0.0 - 1.0)) }
+        ms(u, "ai_fwd", fwd)
+        # dash now and then (more at higher levels), jump sometimes
+        ms(u, "ai_dash", sel(rnd() < 0.12 + lv * 0.035, 1.0, 0.0))
+        ms(u, "ai_jump", sel(rnd() < 0.06 + sel(ctrl == "flyer" || ctrl == "lancer", 0.2, 0.0), 1.0, 0.0))
+    }
+    bind ix = mg(u, "ai_side") * 0.9
+    bind iy = 0.0 - mg(u, "ai_fwd")
+    bind dash = mg(u, "ai_dash") > 0.5
+    bind jump = mg(u, "ai_jump") > 0.5
+    ms(u, "ai_dash", 0.0)
+    ms(u, "ai_jump", 0.0)
+    # dodge: an incoming shot or a beam charging
+    bind threat = mch_ai_threat(u)
+    if threat > 0.5 && rnd() < (0.05 + lv * 0.05) {
+        bind dash = true
+        bind ix = sel(rnd() < 0.5, 1.0, 0.0 - 1.0)
+        bind iy = 0.0
+        if ctrl == "lancer" && mg(u, "abil_cd") <= 0.0 { mch_ai_hold(u, "abil", true) }
+    }
+    # guard against a melee coming in
+    bind guard = mg(f, "melee_t") > 0.0 && d < 9.0 && rnd() < lv * 0.09 && ctrl != "drive" && ctrl != "hover"
+    # flyers keep altitude
+    bind thrust = false
+    if ctrl == "flyer" && mg(u, "fuel") > 25.0 && mg(u, "y") > 0.0 - 9.0 && rnd() < 0.8 { bind thrust = true }
+    if ctrl == "flyer" && mg(u, "ground") > 0.5 && rnd() < 0.05 { bind jump = true }
+    # the drive model: steer around the foe
+    if ctrl == "drive" {
+        bind ring = sel(mg(u, "ram_t") > 0.0, 0.0, 12.0)
+        bind a = mch_yaw_to(f, u) + mg(u, "ai_side") * 0.9
+        bind gx = mg(f, "x") + sin(a) * ring
+        bind gz = mg(f, "z") + cos(a) * ring
+        bind gy = atan2(gx - mg(u, "x"), gz - mg(u, "z"))
+        bind off = ang_wrap(gy - yaw)
+        bind ix = clampf(off * 2.0, 0.0 - 1.0, 1.0)
+        bind iy = 0.0 - 1.0
+        if abs(off) > 2.2 { bind iy = 0.5 }
+        bind dash = mg(u, "nitro") > 60.0 && abs(off) < 0.3 && rnd() < 0.05
+        mch_ai_hold(u, "abil", abs(off) > 1.2 && rnd() < 0.7)
+    }
+    if ctrl == "hover" && mg(u, "anchor") > 0.5 { bind ix = 0.0 bind iy = 0.0 }
+    ms(u, "ix", ix)
+    ms(u, "iy", iy)
+    ms(u, "ax2", 0.0)
+    ms(u, "ay2", 0.0)
+    mch_ai_hold(u, "dash", dash || (ctrl == "drive" && mg(u, "ai.dash") > 0.5 && mg(u, "nitro") > 10.0 && rnd() < 0.9))
+    mch_ai_hold(u, "jump", jump || thrust)
+    mch_ai_hold(u, "guard", guard)
+    # weapons
+    bind fire_l = false bind fire_r = false bind fire_c = false
+    bind aim_ok = los && face < 0.5 + lv * 0.03 && mch_alive(f) && mg(f, "down_t") <= 0.0
+    bind rate = 0.4 + lv * 0.11
+    if aim_ok {
+        bind lk = mws(id, "L", "kind")
+        bind rk = mws(id, "R", "kind")
+        bind ck = mws(id, "C", "kind")
+        if l_has(["flame", "smg", "chaingun"], lk) {
+            bind fire_l = mg(u, "g_l") > 25.0 && (lk != "flame" || d < 11.0) && (mg(u, "ai_stream") > 0.0 || rnd() < rate * dt * 3.0)
+            if fire_l && mg(u, "ai_stream") <= 0.0 { ms(u, "ai_stream", 0.6 + rnd() * 0.8) }
+        } else { bind fire_l = mg(u, "g_l") > 40.0 && rnd() < rate * dt * 2.2 }
+        if rk == "lance" || rk == "rail" {
+            # hold to charge, let go when it is worth it
+            bind ch = mg(u, "charge_r")
+            if mg(u, "ai_charging") > 0.5 {
+                bind goal = sel(rk == "rail", 0.6 + lv * 0.1, sel(d < 12.0, 0.15, 0.9))
+                bind fire_r = ch < goal
+                if !fire_r { ms(u, "ai_charging", 0.0) }
+            } else if mg(u, "g_r") > 60.0 && rnd() < rate * dt * sel(rk == "rail", 1.0, sel(d < 26.0, 2.0, 0.3)) {
+                ms(u, "ai_charging", 1.0)
+                bind fire_r = true
+            }
+        } else if rk == "bits" {
+            bind fire_r = mg(u, "bits_mode") < 0.5 && mg(u, "g_r") > 70.0 && rnd() < rate * dt
+        } else { bind fire_r = mg(u, "g_r") > 55.0 && rnd() < rate * dt * 1.2 }
+        if ck == "bitshield" { bind fire_c = threat > 0.5 && mg(u, "g_c") > 60.0 && mg(u, "bits_mode") < 0.5 && rnd() < 0.3 }
+        else if ck == "decoy" { bind fire_c = mg(u, "g_c") > 90.0 && d < 25.0 && rnd() < dt * 0.5 }
+        else if ck == "fangram" { bind fire_c = mg(u, "g_c") > 70.0 && face < 0.25 && d < 28.0 && rnd() < rate * dt }
+        else if ck == "quake" { bind fire_c = mg(u, "g_c") > 70.0 && d < 14.0 && mg(f, "ground") > 0.5 && rnd() < rate * dt }
+        else { bind fire_c = mg(u, "g_c") > 85.0 && rnd() < rate * dt * 0.5 }
+    }
+    if mg(u, "ai_stream") > 0.0 { ms(u, "ai_stream", mg(u, "ai_stream") - dt) }
+    # a charge already started keeps going even if the aim slips
+    if mg(u, "ai_charging") > 0.5 && !aim_ok { bind fire_r = mg(u, "charge_r") < 0.4 }
+    mch_ai_hold(u, "lw", fire_l)
+    mch_ai_hold(u, "rw", fire_r)
+    mch_ai_hold(u, "cw", fire_c)
+    # abilities
+    bind ab = false
+    if ctrl == "std" { bind ab = threat > 0.5 && rnd() < lv * 0.04 }
+    if ctrl == "flyer" { bind ab = mg(u, "ground") < 0.5 && d < 22.0 && mg(u, "y") < mg(f, "y") - 4.0 && rnd() < dt * lv * 0.2 }
+    if ctrl == "bits" { bind ab = mg(u, "bits_mode") > 0.5 && mg(u, "bits_mode") < 1.5 && rnd() < dt * 0.3 }
+    if ctrl == "blink" { bind ab = threat > 0.5 && rnd() < dt * lv * 0.4 }
+    if ctrl == "boss" { bind ab = rnd() < dt * 0.25 }
+    if ctrl == "heavy" { bind ab = threat > 0.5 && mg(u, "wallhp") > 30.0 }
+    if ctrl == "hover" { bind ab = (mg(u, "anchor") < 0.5 && d > 26.0 && rnd() < dt * 0.15) || (mg(u, "anchor") > 0.5 && (d < 14.0 || rnd() < dt * 0.25)) }
+    if ctrl != "drive" && ctrl != "lancer" { mch_ai_hold(u, "abil", ab) }
+    if ctrl == "lancer" && mg(u, "ai.abil") < 0.5 { mch_ai_hold(u, "abil", false) }
+    mch_ai_hold(u, "od", mg(u, "od") >= 100.0 && d < 30.0)
+    # commit: held states and edges
+    bind i = 0.0
+    while i < len(bs) {
+        bind b = list_get(bs, i)
+        bind now = mg(u, "ai." + b) > 0.5
+        bind was = mg(u, "aiw." + b) > 0.5
+        ms(u, "i." + b, sel(now, 1.0, 0.0))
+        ms(u, "p." + b, sel(now && !was, 1.0, 0.0))
+        ms(u, "r." + b, sel(!now && was, 1.0, 0.0))
+        bind i = i + 1.0
+    }
+    if ctrl == "lancer" { ms(u, "ai.abil", 0.0) }
+}
+# 1 when a foe shot is closing in fast, or a beam is charging at us
+fn mch_ai_threat(u) {
+    bind ids = st_get("mpj", [])
+    bind x = mg(u, "x") bind z = mg(u, "z")
+    bind k = 0.0
+    while k < len(ids) {
+        bind i = list_get(ids, k)
+        if pg(i, "ow") != u && pgs(i, "kind") != "mine" {
+            bind dx = x - pg(i, "x") bind dz = z - pg(i, "z")
+            bind d2 = dx * dx + dz * dz
+            if d2 < 220.0 {
+                bind dot = dx * pg(i, "vx") + dz * pg(i, "vz")
+                if dot > 0.0 { return 1.0 }
+            }
+        }
+        bind k = k + 1.0
+    }
+    bind f = mfoe(u)
+    if mg(f, "fire_c") > 0.0 || mg(f, "charge_r") > 0.6 { return 1.0 }
+    return 0.0
+}

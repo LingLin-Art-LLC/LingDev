@@ -1,0 +1,186 @@
+lingdev-scene|v=1
+scene|name=Rainbow Picnic|kind=3d|bg=14086399|fps=30|len=10|cw=1280|ch=720|amb=0.58|camx=10|camy=-2|camz=0|camyaw=0|campitch=0.15|camzd=22|hud=|next=|music=assets/music/page4.wav|grav=9|floor=0|ex=mode%3Dstory;page%3D4;title%3DRainbow Picnic;lucky%3Dbanana;goal%3D30;bpm%3D110;beats%3D;death%3D9;menu%3Dscenes/pages.lscene;next%3Dscenes/pages.lscene;shade%3D1;rim%3D0.1;rimcol%3D255,230,240|nextid=185
+node|id=1|kind=spawn|name=Moko start|par=0|px=2|py=-1|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=4573296|src=|vis=1|lock=0|tag=player|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=2|kind=light|name=Sun|par=0|px=20|py=-20|pz=-12|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16775404|src=|vis=1|lock=0|tag=|scr=|a=1.4|b=120|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=3|kind=box|name=Ground|par=0|px=5|py=3|pz=0|rx=0|ry=0|rz=0|sx=11|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=4|kind=box|name=Grass|par=0|px=5|py=-0.05|pz=0|rx=0|ry=0|rz=0|sx=11.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=5|kind=box|name=Stitch|par=0|px=5|py=0.45|pz=-1.62|rx=0|ry=0|rz=0|sx=10.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=6|kind=box|name=Ground|par=0|px=23|py=1|pz=0|rx=0|ry=0|rz=0|sx=3|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=7|kind=box|name=Grass|par=0|px=23|py=-2.05|pz=0|rx=0|ry=0|rz=0|sx=3.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=8|kind=box|name=Stitch|par=0|px=23|py=-1.55|pz=-1.62|rx=0|ry=0|rz=0|sx=2.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=9|kind=box|name=Ground|par=0|px=33|py=-1|pz=0|rx=0|ry=0|rz=0|sx=3|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=10|kind=box|name=Grass|par=0|px=33|py=-4.05|pz=0|rx=0|ry=0|rz=0|sx=3.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=11|kind=box|name=Stitch|par=0|px=33|py=-3.55|pz=-1.62|rx=0|ry=0|rz=0|sx=2.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=12|kind=box|name=Ground|par=0|px=55|py=3|pz=0|rx=0|ry=0|rz=0|sx=15|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=13|kind=box|name=Grass|par=0|px=55|py=-0.05|pz=0|rx=0|ry=0|rz=0|sx=15.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=14|kind=box|name=Stitch|par=0|px=55|py=0.45|pz=-1.62|rx=0|ry=0|rz=0|sx=14.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=15|kind=box|name=Ground|par=0|px=78|py=0.5|pz=0|rx=0|ry=0|rz=0|sx=4|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=16|kind=box|name=Grass|par=0|px=78|py=-2.55|pz=0|rx=0|ry=0|rz=0|sx=4.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=17|kind=box|name=Stitch|par=0|px=78|py=-2.05|pz=-1.62|rx=0|ry=0|rz=0|sx=3.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=18|kind=box|name=Ground|par=0|px=105|py=3|pz=0|rx=0|ry=0|rz=0|sx=19|sy=3|sz=1.6|col=16432780|src=|vis=1|lock=0|tag=ground|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=19|kind=box|name=Grass|par=0|px=105|py=-0.05|pz=0|rx=0|ry=0|rz=0|sx=19.08|sy=0.16|sz=1.7|col=11200255|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=20|kind=box|name=Stitch|par=0|px=105|py=0.45|pz=-1.62|rx=0|ry=0|rz=0|sx=18.9|sy=0.03|sz=0.01|col=16750200|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=21|kind=box|name=Cloud|par=0|px=28|py=-7.35|pz=0|rx=0|ry=0|rz=0|sx=2|sy=0.18|sz=0.9|col=16777215|src=|vis=1|lock=0|tag=cloud|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=22|kind=sphere|name=Puff|par=0|px=26|py=-7.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=23|kind=sphere|name=Puff|par=0|px=27|py=-7.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=24|kind=sphere|name=Puff|par=0|px=28|py=-7.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=25|kind=sphere|name=Puff|par=0|px=29|py=-7.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=26|kind=sphere|name=Puff|par=0|px=30|py=-7.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=27|kind=box|name=Cloud|par=0|px=56|py=-4.35|pz=0|rx=0|ry=0|rz=0|sx=3|sy=0.18|sz=0.9|col=16777215|src=|vis=1|lock=0|tag=cloud|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=28|kind=sphere|name=Puff|par=0|px=53|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=29|kind=sphere|name=Puff|par=0|px=54|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=30|kind=sphere|name=Puff|par=0|px=55|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=31|kind=sphere|name=Puff|par=0|px=56|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=32|kind=sphere|name=Puff|par=0|px=57|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=33|kind=sphere|name=Puff|par=0|px=58|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=34|kind=sphere|name=Puff|par=0|px=59|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=35|kind=box|name=Cloud|par=0|px=96|py=-4.35|pz=0|rx=0|ry=0|rz=0|sx=2.5|sy=0.18|sz=0.9|col=16777215|src=|vis=1|lock=0|tag=cloud|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=36|kind=sphere|name=Puff|par=0|px=93.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=37|kind=sphere|name=Puff|par=0|px=94.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=38|kind=sphere|name=Puff|par=0|px=95.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=39|kind=sphere|name=Puff|par=0|px=96.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=40|kind=sphere|name=Puff|par=0|px=97.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=41|kind=sphere|name=Puff|par=0|px=98.5|py=-4.38|pz=0|rx=0|ry=0|rz=0|sx=0.55|sy=0.4|sz=0.8|col=16776447|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=42|kind=box|name=Spring|par=0|px=62|py=-0.45|pz=0|rx=0|ry=0|rz=0|sx=0.45|sy=0.45|sz=0.45|col=16742540|src=|vis=1|lock=0|tag=spring|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=43|kind=box|name=Egg block|par=0|px=8|py=-3|pz=0|rx=0|ry=0|rz=0|sx=0.5|sy=0.5|sz=0.5|col=16768120|src=|vis=1|lock=0|tag=eggblock|scr=|a=0|b=0|c=0|d=0|txt=|ex=eggs%3D3|w=160|h=40|anc=tl
+node|id=44|kind=box|name=Egg block|par=0|px=48|py=-3|pz=0|rx=0|ry=0|rz=0|sx=0.5|sy=0.5|sz=0.5|col=16768120|src=|vis=1|lock=0|tag=eggblock|scr=|a=0|b=0|c=0|d=0|txt=|ex=eggs%3D3|w=160|h=40|anc=tl
+node|id=45|kind=box|name=Egg block|par=0|px=104|py=-3|pz=0|rx=0|ry=0|rz=0|sx=0.5|sy=0.5|sz=0.5|col=16768120|src=|vis=1|lock=0|tag=eggblock|scr=|a=0|b=0|c=0|d=0|txt=|ex=eggs%3D3|w=160|h=40|anc=tl
+node|id=46|kind=sphere|name=Fruit banana|par=0|px=3|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=47|kind=sphere|name=Fruit banana|par=0|px=4.3|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=48|kind=sphere|name=Fruit banana|par=0|px=5.6|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=49|kind=sphere|name=Fruit banana|par=0|px=6.9|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=50|kind=sphere|name=Fruit banana|par=0|px=8.2|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=51|kind=sphere|name=Fruit apple|par=0|px=16|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=52|kind=sphere|name=Fruit apple|par=0|px=17.6667|py=-3.1651|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=53|kind=sphere|name=Fruit apple|par=0|px=19.3333|py=-3.1651|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=54|kind=sphere|name=Fruit apple|par=0|px=21|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=55|kind=sphere|name=Fruit grapes|par=0|px=21|py=-2.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=56|kind=sphere|name=Fruit grapes|par=0|px=22.5|py=-2.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=57|kind=sphere|name=Fruit grapes|par=0|px=24|py=-2.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=58|kind=sphere|name=Fruit apple|par=0|px=31|py=-4.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=59|kind=sphere|name=Fruit apple|par=0|px=32.5|py=-4.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=60|kind=sphere|name=Fruit apple|par=0|px=34|py=-4.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=61|kind=sphere|name=Fruit banana|par=0|px=26.5|py=-8.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=62|kind=sphere|name=Fruit banana|par=0|px=27.5|py=-8.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=63|kind=sphere|name=Fruit banana|par=0|px=28.5|py=-8.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=64|kind=sphere|name=Fruit banana|par=0|px=29.5|py=-8.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=65|kind=sphere|name=Fruit grapes|par=0|px=44|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=66|kind=sphere|name=Fruit grapes|par=0|px=45.3|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=67|kind=sphere|name=Fruit grapes|par=0|px=46.6|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=68|kind=sphere|name=Fruit grapes|par=0|px=47.9|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=69|kind=sphere|name=Fruit grapes|par=0|px=49.2|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=70|kind=sphere|name=Fruit grapes|par=0|px=50.5|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=71|kind=sphere|name=Fruit apple|par=0|px=53.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=72|kind=sphere|name=Fruit apple|par=0|px=54.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=73|kind=sphere|name=Fruit apple|par=0|px=55.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=74|kind=sphere|name=Fruit apple|par=0|px=56.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=75|kind=sphere|name=Fruit apple|par=0|px=57.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=76|kind=sphere|name=Fruit apple|par=0|px=58.5|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=77|kind=sphere|name=Fruit melon|par=0|px=62|py=-10|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dmelon|w=160|h=40|anc=tl
+node|id=78|kind=sphere|name=Fruit banana|par=0|px=75|py=-3.3|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=79|kind=sphere|name=Fruit banana|par=0|px=76.5|py=-3.3|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=80|kind=sphere|name=Fruit banana|par=0|px=78|py=-3.3|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=81|kind=sphere|name=Fruit banana|par=0|px=79.5|py=-3.3|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=82|kind=sphere|name=Fruit apple|par=0|px=90|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=83|kind=sphere|name=Fruit apple|par=0|px=91.3|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=84|kind=sphere|name=Fruit apple|par=0|px=92.6|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=85|kind=sphere|name=Fruit apple|par=0|px=93.9|py=-0.8|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dapple|w=160|h=40|anc=tl
+node|id=86|kind=sphere|name=Fruit grapes|par=0|px=94|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=87|kind=sphere|name=Fruit grapes|par=0|px=95|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=88|kind=sphere|name=Fruit grapes|par=0|px=96|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=89|kind=sphere|name=Fruit grapes|par=0|px=97|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=90|kind=sphere|name=Fruit grapes|par=0|px=98|py=-5.7|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dgrapes|w=160|h=40|anc=tl
+node|id=91|kind=sphere|name=Fruit heart|par=0|px=108|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dheart|w=160|h=40|anc=tl
+node|id=92|kind=sphere|name=Fruit banana|par=0|px=110|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=93|kind=sphere|name=Fruit banana|par=0|px=112|py=-2.7634|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=94|kind=sphere|name=Fruit banana|par=0|px=114|py=-3.8532|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=95|kind=sphere|name=Fruit banana|par=0|px=116|py=-3.8532|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=96|kind=sphere|name=Fruit banana|par=0|px=118|py=-2.7634|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=97|kind=sphere|name=Fruit banana|par=0|px=120|py=-1|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dbanana|w=160|h=40|anc=tl
+node|id=98|kind=sphere|name=Fruit melon|par=0|px=118|py=-6|pz=0|rx=0|ry=0|rz=0|sx=0.3|sy=0.3|sz=0.3|col=16742520|src=|vis=1|lock=0|tag=fruit|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dmelon|w=160|h=40|anc=tl
+node|id=99|kind=sphere|name=Puff walker|par=0|px=12|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dwalker|w=160|h=40|anc=tl
+node|id=100|kind=sphere|name=Puff walker|par=0|px=46|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dwalker|w=160|h=40|anc=tl
+node|id=101|kind=sphere|name=Puff spiky|par=0|px=52|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dspiky|w=160|h=40|anc=tl
+node|id=102|kind=sphere|name=Puff walker|par=0|px=66|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dwalker|w=160|h=40|anc=tl
+node|id=103|kind=sphere|name=Puff flyer|par=0|px=78|py=-5.5|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dflyer|w=160|h=40|anc=tl
+node|id=104|kind=sphere|name=Puff walker|par=0|px=92|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dwalker|w=160|h=40|anc=tl
+node|id=105|kind=sphere|name=Puff flyer|par=0|px=100|py=-7|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dflyer|w=160|h=40|anc=tl
+node|id=106|kind=sphere|name=Puff spiky|par=0|px=114|py=-0.6|pz=0|rx=0|ry=0|rz=0|sx=0.42|sy=0.42|sz=0.42|col=9223935|src=|vis=1|lock=0|tag=puff|scr=|a=0|b=0|c=0|d=0|txt=|ex=kind%3Dspiky|w=160|h=40|anc=tl
+node|id=107|kind=sphere|name=Flower|par=0|px=-2.4201|py=0|pz=1.035|rx=0|ry=0|rz=0|sx=1.1829|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=108|kind=sphere|name=Flower|par=0|px=1.2944|py=0|pz=1.1243|rx=0|ry=0|rz=0|sx=1.0209|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=109|kind=sphere|name=Flower|par=0|px=5.6606|py=0|pz=1.0862|rx=0|ry=0|rz=0|sx=1.1099|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=110|kind=sphere|name=Flower|par=0|px=9.5435|py=0|pz=1.5496|rx=0|ry=0|rz=0|sx=1.1246|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=111|kind=sphere|name=Flower|par=0|px=9.7922|py=0|pz=-1.3093|rx=0|ry=0|rz=0|sx=1.0277|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=112|kind=sphere|name=Flower|par=0|px=13.3987|py=0|pz=1.1484|rx=0|ry=0|rz=0|sx=1.1387|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=113|kind=sphere|name=Flower|par=0|px=14.8321|py=0|pz=-1.4403|rx=0|ry=0|rz=0|sx=1.2521|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=114|kind=sphere|name=Flower|par=0|px=17.5695|py=0|pz=1.4622|rx=0|ry=0|rz=0|sx=1.2428|sy=1|sz=1|col=12495615|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=115|kind=sphere|name=Flower|par=0|px=23.7579|py=0|pz=1.5606|rx=0|ry=0|rz=0|sx=1.3149|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=116|kind=sphere|name=Flower|par=0|px=27.6629|py=0|pz=1.3266|rx=0|ry=0|rz=0|sx=1.2959|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=117|kind=sphere|name=Flower|par=0|px=32.9979|py=0|pz=1.5338|rx=0|ry=0|rz=0|sx=1.3876|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=118|kind=sphere|name=Flower|par=0|px=37.1768|py=0|pz=1.1363|rx=0|ry=0|rz=0|sx=1.0324|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=119|kind=sphere|name=Flower|par=0|px=36.2206|py=0|pz=-1.3819|rx=0|ry=0|rz=0|sx=1.2909|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=120|kind=sphere|name=Flower|par=0|px=40.1811|py=0|pz=1.2627|rx=0|ry=0|rz=0|sx=1.1251|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=121|kind=sphere|name=Flower|par=0|px=43.4436|py=0|pz=1.2305|rx=0|ry=0|rz=0|sx=1.3219|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=122|kind=sphere|name=Flower|par=0|px=47.3832|py=0|pz=1.1442|rx=0|ry=0|rz=0|sx=1.1369|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=123|kind=sphere|name=Flower|par=0|px=51.7202|py=0|pz=1.0786|rx=0|ry=0|rz=0|sx=1.0192|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=124|kind=sphere|name=Flower|par=0|px=55.6092|py=0|pz=1.598|rx=0|ry=0|rz=0|sx=1.1145|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=125|kind=sphere|name=Flower|par=0|px=61.0871|py=0|pz=1.4948|rx=0|ry=0|rz=0|sx=1.2347|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=126|kind=sphere|name=Flower|par=0|px=61.5237|py=0|pz=-1.5984|rx=0|ry=0|rz=0|sx=1.3172|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=127|kind=sphere|name=Flower|par=0|px=63.6922|py=0|pz=1.2886|rx=0|ry=0|rz=0|sx=1.1375|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=128|kind=sphere|name=Flower|par=0|px=63.7119|py=0|pz=-1.3024|rx=0|ry=0|rz=0|sx=1.2727|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=129|kind=sphere|name=Flower|par=0|px=67.9502|py=0|pz=1.4643|rx=0|ry=0|rz=0|sx=1.0973|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=130|kind=sphere|name=Flower|par=0|px=71.7124|py=0|pz=1.3011|rx=0|ry=0|rz=0|sx=1.0528|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=131|kind=sphere|name=Flower|par=0|px=76.8717|py=0|pz=1.5278|rx=0|ry=0|rz=0|sx=1.0821|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=132|kind=sphere|name=Flower|par=0|px=80.9256|py=0|pz=1.5925|rx=0|ry=0|rz=0|sx=1.0083|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=133|kind=sphere|name=Flower|par=0|px=84.3758|py=0|pz=1.5837|rx=0|ry=0|rz=0|sx=1.388|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=134|kind=sphere|name=Flower|par=0|px=84.5971|py=0|pz=-1.4472|rx=0|ry=0|rz=0|sx=1.3319|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=135|kind=sphere|name=Flower|par=0|px=88.6134|py=0|pz=1.2171|rx=0|ry=0|rz=0|sx=1.1389|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=136|kind=sphere|name=Flower|par=0|px=91.7259|py=0|pz=1.3984|rx=0|ry=0|rz=0|sx=1.3419|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=137|kind=sphere|name=Flower|par=0|px=92.9709|py=0|pz=-1.4285|rx=0|ry=0|rz=0|sx=1.0295|sy=1|sz=1|col=12495615|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=138|kind=sphere|name=Flower|par=0|px=94.8508|py=0|pz=1.3418|rx=0|ry=0|rz=0|sx=1.3458|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=139|kind=sphere|name=Flower|par=0|px=101.3545|py=0|pz=1.2962|rx=0|ry=0|rz=0|sx=1.0799|sy=1|sz=1|col=16770680|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=140|kind=sphere|name=Flower|par=0|px=103.4072|py=0|pz=1.4745|rx=0|ry=0|rz=0|sx=1.0615|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=141|kind=sphere|name=Flower|par=0|px=104.5556|py=0|pz=-1.4504|rx=0|ry=0|rz=0|sx=1.265|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=142|kind=sphere|name=Flower|par=0|px=108.1212|py=0|pz=1.4586|rx=0|ry=0|rz=0|sx=1.0499|sy=1|sz=1|col=12495615|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=143|kind=sphere|name=Flower|par=0|px=110.7601|py=0|pz=1.5224|rx=0|ry=0|rz=0|sx=1.1317|sy=1|sz=1|col=12495615|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=144|kind=sphere|name=Flower|par=0|px=114.4171|py=0|pz=1.5642|rx=0|ry=0|rz=0|sx=1.2685|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=145|kind=sphere|name=Flower|par=0|px=114.5302|py=0|pz=-1.4637|rx=0|ry=0|rz=0|sx=1.0938|sy=1|sz=1|col=16763040|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=146|kind=sphere|name=Flower|par=0|px=118.2377|py=0|pz=1.3536|rx=0|ry=0|rz=0|sx=1.1516|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=147|kind=sphere|name=Flower|par=0|px=118.8637|py=0|pz=-1.3023|rx=0|ry=0|rz=0|sx=1.26|sy=1|sz=1|col=16747640|src=|vis=1|lock=0|tag=flower|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=148|kind=sphere|name=Tree|par=0|px=4|py=0|pz=5.8744|rx=0|ry=0|rz=0|sx=1.3206|sy=1|sz=1|col=16760530|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=149|kind=sphere|name=Tree|par=0|px=13.2764|py=0|pz=6.3034|rx=0|ry=0|rz=0|sx=1.5579|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=150|kind=sphere|name=Tree|par=0|px=25.308|py=0|pz=6.0715|rx=0|ry=0|rz=0|sx=1.3186|sy=1|sz=1|col=9888170|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=151|kind=sphere|name=Tree|par=0|px=34.5968|py=0|pz=4.5872|rx=0|ry=0|rz=0|sx=1.4067|sy=1|sz=1|col=9888170|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=152|kind=sphere|name=Tree|par=0|px=45.97|py=0|pz=6.1253|rx=0|ry=0|rz=0|sx=1.601|sy=1|sz=1|col=16760530|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=153|kind=sphere|name=Tree|par=0|px=55.3246|py=0|pz=4.2922|rx=0|ry=0|rz=0|sx=1.3343|sy=1|sz=1|col=16760530|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=154|kind=sphere|name=Tree|par=0|px=66.3147|py=0|pz=6.7522|rx=0|ry=0|rz=0|sx=1.32|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=155|kind=sphere|name=Tree|par=0|px=79.2428|py=0|pz=5.0659|rx=0|ry=0|rz=0|sx=1.265|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=156|kind=sphere|name=Tree|par=0|px=88.5078|py=0|pz=6.2177|rx=0|ry=0|rz=0|sx=1.6196|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=157|kind=sphere|name=Tree|par=0|px=100.4669|py=0|pz=5.9386|rx=0|ry=0|rz=0|sx=1.4476|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=158|kind=sphere|name=Tree|par=0|px=114.873|py=0|pz=5.2028|rx=0|ry=0|rz=0|sx=1.2238|sy=1|sz=1|col=11195135|src=|vis=1|lock=0|tag=tree|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=159|kind=sphere|name=Cloud face|par=0|px=0|py=-11.0619|pz=15.0132|rx=0|ry=0|rz=0|sx=1.1009|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=160|kind=sphere|name=Cloud face|par=0|px=21.4993|py=-9.1774|pz=17.4188|rx=0|ry=0|rz=0|sx=1.2553|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=161|kind=sphere|name=Cloud face|par=0|px=40.6923|py=-10.0815|pz=15.1651|rx=0|ry=0|rz=0|sx=1.2119|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=162|kind=sphere|name=Cloud face|par=0|px=56.848|py=-9.3817|pz=19.3391|rx=0|ry=0|rz=0|sx=1.471|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=163|kind=sphere|name=Cloud face|par=0|px=79.4578|py=-11.0862|pz=16.8662|rx=0|ry=0|rz=0|sx=1.2303|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=164|kind=sphere|name=Cloud face|par=0|px=101.8136|py=-11.7461|pz=16.9276|rx=0|ry=0|rz=0|sx=1.3191|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=165|kind=sphere|name=Cloud face|par=0|px=121.9589|py=-9.7769|pz=18.1194|rx=0|ry=0|rz=0|sx=1.0143|sy=1|sz=1|col=16777215|src=|vis=1|lock=0|tag=cloudface|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=166|kind=sphere|name=Hill|par=0|px=-20|py=4|pz=18.2012|rx=0|ry=0|rz=0|sx=7.2713|sy=5.8171|sz=4|col=13168840|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=167|kind=sphere|name=Hill|par=0|px=-10.5473|py=4|pz=25.1845|rx=0|ry=0|rz=0|sx=10.6368|sy=8.5094|sz=4|col=16769515|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=168|kind=sphere|name=Hill|par=0|px=3.2806|py=4|pz=25.1225|rx=0|ry=0|rz=0|sx=8.9789|sy=7.1831|sz=4|col=14149375|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=169|kind=sphere|name=Hill|par=0|px=14.9531|py=4|pz=23.351|rx=0|ry=0|rz=0|sx=9.3123|sy=7.4498|sz=4|col=13168840|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=170|kind=sphere|name=Hill|par=0|px=27.0591|py=4|pz=21.8249|rx=0|ry=0|rz=0|sx=10.3972|sy=8.3178|sz=4|col=16769515|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=171|kind=sphere|name=Hill|par=0|px=40.5755|py=4|pz=26.6851|rx=0|ry=0|rz=0|sx=8.9192|sy=7.1354|sz=4|col=14149375|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=172|kind=sphere|name=Hill|par=0|px=52.1705|py=4|pz=25.1972|rx=0|ry=0|rz=0|sx=8.0416|sy=6.4333|sz=4|col=13168840|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=173|kind=sphere|name=Hill|par=0|px=62.6246|py=4|pz=21.8352|rx=0|ry=0|rz=0|sx=10.7279|sy=8.5823|sz=4|col=16769515|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=174|kind=sphere|name=Hill|par=0|px=76.5709|py=4|pz=27.2236|rx=0|ry=0|rz=0|sx=12.6186|sy=10.0949|sz=4|col=14149375|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=175|kind=sphere|name=Hill|par=0|px=92.9751|py=4|pz=20.5086|rx=0|ry=0|rz=0|sx=7.1649|sy=5.7319|sz=4|col=13168840|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=176|kind=sphere|name=Hill|par=0|px=102.2894|py=4|pz=20.9764|rx=0|ry=0|rz=0|sx=11.2865|sy=9.0292|sz=4|col=16769515|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=177|kind=sphere|name=Hill|par=0|px=116.9619|py=4|pz=27.1649|rx=0|ry=0|rz=0|sx=12.6414|sy=10.1131|sz=4|col=14149375|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=178|kind=sphere|name=Hill|par=0|px=133.3957|py=4|pz=20.6651|rx=0|ry=0|rz=0|sx=7.1257|sy=5.7005|sz=4|col=13168840|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=179|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=26|sy=0.6|sz=26|col=16742530|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=180|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=24.8|sy=0.6|sz=24.8|col=16760430|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=181|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=23.6|sy=0.6|sz=23.6|col=16771960|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=182|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=22.4|sy=0.6|sz=22.4|col=9888150|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=183|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=21.2|sy=0.6|sz=21.2|col=8568575|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=184|kind=torus|name=Rainbow|par=0|px=60|py=6|pz=34|rx=1.5708|ry=0|rz=0|sx=20|sy=0.6|sz=20|col=12490495|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl

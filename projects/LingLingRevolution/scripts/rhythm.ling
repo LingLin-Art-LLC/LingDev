@@ -1,0 +1,5 @@
+# rhythm.ling - a MIDI-driven node: flashes on every note onset (desktop runtime loads the .mid).
+
+fn rhythm_update(i, dt) {
+    if game_on_beat(i, game_time()) { nd_set(i, "col", 16242758.0) } else { nd_set(i, "col", 10114006.0) }
+}

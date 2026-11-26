@@ -1,0 +1,6 @@
+lingdev-scene|v=1
+scene|name=Main Menu|kind=2d|bg=1776411|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=0|camy=-1|camz=0|camyaw=0.6|campitch=0.42|camzd=16|hud=|next=|music=|grav=9|floor=0|ex=bg3d%3Dscenes/level.lscene|nextid=5
+node|id=1|kind=panel|name=Panel|par=0|px=440|py=180|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=1447706|src=|vis=1|lock=0|tag=|scr=|a=0.9|b=0|c=0|d=0|txt=|ex=|w=400|h=360|anc=tl
+node|id=2|kind=label|name=Title|par=1|px=40|py=30|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16119285|src=|vis=1|lock=0|tag=|scr=|a=28|b=0|c=0|d=0|txt=My Game|ex=|w=320|h=24|anc=tl
+node|id=3|kind=button|name=Play|par=1|px=120|py=140|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=3910379|src=|vis=1|lock=0|tag=|scr=goto:scenes/level.lscene|a=14|b=0|c=0|d=0|txt=Play|ex=|w=160|h=36|anc=tl
+node|id=4|kind=button|name=Quit|par=1|px=120|py=200|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=3910379|src=|vis=1|lock=0|tag=|scr=quit|a=14|b=0|c=0|d=0|txt=Quit|ex=|w=160|h=36|anc=tl

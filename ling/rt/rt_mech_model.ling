@@ -1,0 +1,485 @@
+# rt_mech_model.ling - LingMecha models: LingModeler .lmesh scenes (assets/mechs/<id>.lmesh) read at run time,
+# each object baked into a native display list and drawn as a rigid part of a jointed rig.
+#
+#   An object's origin (px, py, pz) is its joint. Model space is y up; the engine is y down, so y flips.
+#   Parents come from the part name (pelvis > torso > head / arm_l > fore_l > gun_l / fist_l ...).
+#   Objects named "@kind.part" are markers (muzzles, eyes, thrusters) and draw nothing.
+#   Poses are local euler angles per part (pitch about x, yaw about y, roll about z) set by mch_pose.
+
+# ── 3x3 rotations as [Rx,Ry,Rz, Ux,Uy,Uz, Fx,Fy,Fz] (the images of the x, y, z axes) ─
+fn m3_id() { return [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }
+fn m3_ry(a) {
+    bind c = cos(a) bind s = sin(a)
+    return [c, 0.0, 0.0 - s, 0.0, 1.0, 0.0, s, 0.0, c]
+}
+fn m3_mul(a, b) {
+    bind a0 = list_get(a, 0) bind a1 = list_get(a, 1) bind a2 = list_get(a, 2)
+    bind a3 = list_get(a, 3) bind a4 = list_get(a, 4) bind a5 = list_get(a, 5)
+    bind a6 = list_get(a, 6) bind a7 = list_get(a, 7) bind a8 = list_get(a, 8)
+    bind out = list_new()
+    bind j = 0.0
+    while j < 3.0 {
+        bind b0 = list_get(b, j * 3.0) bind b1 = list_get(b, j * 3.0 + 1.0) bind b2 = list_get(b, j * 3.0 + 2.0)
+        bind out = list_push(out, a0 * b0 + a3 * b1 + a6 * b2)
+        bind out = list_push(out, a1 * b0 + a4 * b1 + a7 * b2)
+        bind out = list_push(out, a2 * b0 + a5 * b1 + a8 * b2)
+        bind j = j + 1.0
+    }
+    return out
+}
+# yaw * pitch * roll in one go
+fn m3_eul(p, y, r) {
+    bind cp = cos(p) bind sp = sin(p)
+    bind cy = cos(y) bind sy = sin(y)
+    bind cr = cos(r) bind sr = sin(r)
+    # Rx(p) * Rz(r): columns
+    bind r0 = cr bind r1 = sr * cp bind r2 = 0.0 - sr * sp
+    bind u0 = 0.0 - sr bind u1 = cr * cp bind u2 = 0.0 - cr * sp
+    bind f0 = 0.0 bind f1 = sp bind f2 = cp
+    # Ry(y) * that
+    return [cy * r0 + sy * r2, r1, 0.0 - sy * r0 + cy * r2, cy * u0 + sy * u2, u1, 0.0 - sy * u0 + cy * u2, cy * f0 + sy * f2, f1, 0.0 - sy * f0 + cy * f2]
+}
+fn m3_ap(m, x, y, z) {
+    return [list_get(m, 0) * x + list_get(m, 3) * y + list_get(m, 6) * z, list_get(m, 1) * x + list_get(m, 4) * y + list_get(m, 7) * z, list_get(m, 2) * x + list_get(m, 5) * y + list_get(m, 8) * z]
+}
+
+# ── loading ───────────────────────────────────────────────────────────────────
+fn mm_k(id, k) { return "mm." + id + "." + k }
+fn mch_model_ok(id) { return st_get(mm_k(id, "ok"), 0.0) > 1.5 }
+fn mch_parse_nums(val) {
+    # lm_nums("1,2,3")
+    bind inner = str_slice(val, 9.0, str_len(val) - 11.0)
+    bind out = list_new()
+    if inner == "" { return out }
+    bind parts = str_split(inner, ",")
+    bind q = 0.0
+    while q < len(parts) { bind out = list_push(out, to_number(list_get(parts, q))) bind q = q + 1.0 }
+    return out
+}
+fn mch_part_parent(name, has) {
+    if name == "pelvis" || str_starts_with(name, "bit") { return "" }
+    bind body = sel(l_has(has, "torso"), "torso", "pelvis")
+    if name == "torso" || name == "tail" { return "pelvis" }
+    if name == "head" || name == "back" || name == "wing_l" || name == "wing_r" || name == "halo" { return body }
+    if name == "arm_l" || name == "arm_r" { return body }
+    bind side = str_slice(name, str_len(name) - 1.0, 1.0)
+    if str_starts_with(name, "fore_") { return "arm_" + side }
+    if str_starts_with(name, "fist_") { return "fore_" + side }
+    if str_starts_with(name, "gun_") {
+        if l_has(has, "fore_" + side) { return "fore_" + side }
+        return body
+    }
+    if str_starts_with(name, "shin_") { return "leg_" + str_slice(name, 5.0, str_len(name) - 5.0) }
+    return "pelvis"
+}
+# load + bake once; returns true when the model is ready
+fn mch_model_load(id) {
+    bind st0 = st_get(mm_k(id, "ok"), 0.0)
+    if st0 > 1.5 { return true }
+    if st0 > 0.5 { return false }
+    st_set(mm_k(id, "ok"), 1.0)
+    bind path = game_path("assets/mechs/" + id + ".lmesh")
+    if !file_exists(path) { return false }
+    bind lines = str_split(plat_read(path), "\n")
+    # collect object fields: key "oN_field" -> value
+    bind count = 0.0
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = list_get(lines, i)
+        if str_starts_with(ln, "fn lm_o") {
+            bind p = str_find(ln, "()")
+            bind r = str_find(ln, "{ return ")
+            if p > 0.0 && r > 0.0 {
+                bind key = str_slice(ln, 6.0, p - 6.0)
+                bind val = str_trim(str_slice(ln, r + 9.0, str_len(ln) - r - 11.0))
+                bind us = str_find(key, "_")
+                bind oi = to_number(str_slice(key, 1.0, us - 1.0))
+                bind fld = str_slice(key, us + 1.0, str_len(key) - us - 1.0)
+                if oi + 1.0 > count { bind count = oi + 1.0 }
+                bind v = 0.0
+                if str_starts_with(val, "lm_nums(") { bind v = mch_parse_nums(val) }
+                else if str_starts_with(val, "\"") { bind v = str_slice(val, 1.0, str_len(val) - 2.0) }
+                else if str_starts_with(val, "lm_strs(") { bind v = "" }
+                else { bind v = to_number(val) }
+                st_set("mml." + num_str(oi) + "." + fld, v)
+            }
+        }
+        bind i = i + 1.0
+    }
+    # names first (parents need the full list)
+    bind names = list_new()
+    bind marks = list_new()
+    bind o = 0.0
+    while o < count {
+        bind nm = st_get("mml." + num_str(o) + ".name", "")
+        if !str_starts_with(nm, "@") { bind names = list_push(names, nm) }
+        bind o = o + 1.0
+    }
+    bind o = 0.0
+    while o < count {
+        bind pre = "mml." + num_str(o) + "."
+        bind nm = st_get(pre + "name", "")
+        bind jx = st_get(pre + "px", 0.0)
+        bind jy = 0.0 - st_get(pre + "py", 0.0)
+        bind jz = st_get(pre + "pz", 0.0)
+        if str_starts_with(nm, "@") {
+            bind f = str_split(str_slice(nm, 1.0, str_len(nm) - 1.0), ".")
+            if len(f) > 1.5 { bind marks = list_push(list_push(list_push(list_push(list_push(marks, list_get(f, 0)), list_get(f, 1)), jx), jy), jz) }
+        } else {
+            st_set(mm_k(id, nm + ".jx"), jx)
+            st_set(mm_k(id, nm + ".jy"), jy)
+            st_set(mm_k(id, nm + ".jz"), jz)
+            st_set(mm_k(id, nm + ".par"), mch_part_parent(nm, names))
+            st_set(mm_k(id, nm + ".h"), mch_bake(st_get(pre + "vx", []), st_get(pre + "vy", []), st_get(pre + "vz", []), st_get(pre + "fi", []), st_get(pre + "fs", []), st_get(pre + "fc", []), st_get(pre + "fcol", []), st_get(pre + "col", 13421772.0)))
+        }
+        bind o = o + 1.0
+    }
+    # parent-first order
+    bind order = list_new()
+    bind pass = 0.0
+    while pass < 6.0 && len(order) < len(names) {
+        bind k = 0.0
+        while k < len(names) {
+            bind nm = list_get(names, k)
+            if !l_has(order, nm) {
+                bind par = st_get(mm_k(id, nm + ".par"), "")
+                if par == "" || l_has(order, par) || !l_has(names, par) { bind order = list_push(order, nm) }
+            }
+            bind k = k + 1.0
+        }
+        bind pass = pass + 1.0
+    }
+    st_set(mm_k(id, "parts"), order)
+    st_set(mm_k(id, "marks"), marks)
+    st_set(mm_k(id, "ok"), 2.0)
+    # height of the model (for the lock box and the camera)
+    bind top = 0.0
+    bind k = 0.0
+    while k < len(order) {
+        bind top = min(top, st_get(mm_k(id, list_get(order, k) + ".jy"), 0.0))
+        bind k = k + 1.0
+    }
+    st_set(mm_k(id, "top"), top)
+    return true
+}
+# polygons -> a baked native mesh in the part's own frame (y flipped; the flip also turns the winding the
+# engine's way round, as LingModeler's own binary importer notes)
+fn mch_bake(vx, vy, vz, fi, fs, fc, fcol, col) {
+    if len(fc) < 0.5 { return 0.0 - 1.0 }
+    plat_bake_begin()
+    bind f = 0.0
+    while f < len(fc) {
+        bind c = col
+        if f < len(fcol) { if list_get(fcol, f) >= 0.0 { bind c = list_get(fcol, f) } }
+        plat_color(c)
+        bind s = list_get(fs, f)
+        bind n = list_get(fc, f)
+        bind a = list_get(fi, s)
+        bind ax = list_get(vx, a) bind ay = 0.0 - list_get(vy, a) bind az = list_get(vz, a)
+        bind k = 1.0
+        while k + 1.0 < n {
+            bind b = list_get(fi, s + k)
+            bind d = list_get(fi, s + k + 1.0)
+            plat_tri3(ax, ay, az, list_get(vx, b), 0.0 - list_get(vy, b), list_get(vz, b), list_get(vx, d), 0.0 - list_get(vy, d), list_get(vz, d))
+            bind k = k + 1.0
+        }
+        bind f = f + 1.0
+    }
+    return plat_bake_end()
+}
+
+# ── posing and drawing ────────────────────────────────────────────────────────
+# pose a part: local pitch / yaw / roll for unit u (reset every frame by mch_pose)
+fn mq(u, part, p, y, r) { st_set("mq" + num_str(u) + "." + part, [p, y, r]) }
+fn mq_add(u, part, p, y, r) {
+    bind q = st_get("mq" + num_str(u) + "." + part, [0.0, 0.0, 0.0])
+    st_set("mq" + num_str(u) + "." + part, [list_get(q, 0) + p, list_get(q, 1) + y, list_get(q, 2) + r])
+}
+fn mq_get(u, part) { return st_get("mq" + num_str(u) + "." + part, [0.0, 0.0, 0.0]) }
+fn mq_clear(u, id) {
+    bind parts = st_get(mm_k(id, "parts"), [])
+    bind i = 0.0
+    while i < len(parts) { st_set("mq" + num_str(u) + "." + list_get(parts, i), [0.0, 0.0, 0.0]) bind i = i + 1.0 }
+}
+# world transforms of every part: "mx<u>.<part>" = [px, py, pz, m0..m8]; also draws when draw is true
+# base: [x, y, z] of the feet, yaw, tilt (pitch of the whole body about the feet), roll, scale
+fn mch_rig(u, id, x, y, z, yaw, tilt, roll, sc, draw, hide) {
+    if !mch_model_ok(id) { return false }
+    bind parts = st_get(mm_k(id, "parts"), [])
+    bind mb = m3_eul(tilt, yaw, roll)
+    bind pre = "mx" + num_str(u) + "."
+    bind i = 0.0
+    while i < len(parts) {
+        bind nm = list_get(parts, i)
+        bind kp = mm_k(id, nm)
+        bind jx = st_get(kp + ".jx", 0.0) bind jy = st_get(kp + ".jy", 0.0) bind jz = st_get(kp + ".jz", 0.0)
+        bind par = st_get(kp + ".par", "")
+        bind q = st_get("mq" + num_str(u) + "." + nm, [0.0, 0.0, 0.0])
+        bind ml = m3_eul(list_get(q, 0), list_get(q, 1), list_get(q, 2))
+        bind px = 0.0 bind py = 0.0 bind pz = 0.0
+        bind m = ml
+        if par == "" {
+            if str_starts_with(nm, "bit") {
+                # bits fly free: their pose holds the world place (set by the bits code)
+                bind bp = st_get("mbit" + num_str(u) + "." + str_slice(nm, 3.0, 1.0), [x, y - 2.0, z, yaw])
+                bind px = list_get(bp, 0) bind py = list_get(bp, 1) bind pz = list_get(bp, 2)
+                bind m = m3_mul(m3_ry(list_get(bp, 3)), ml)
+            } else {
+                bind o = m3_ap(mb, jx * sc, jy * sc, jz * sc)
+                bind px = x + list_get(o, 0) bind py = y + list_get(o, 1) bind pz = z + list_get(o, 2)
+                bind m = m3_mul(mb, ml)
+            }
+        } else {
+            bind pt = st_get(pre + par, [x, y, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+            bind kq = mm_k(id, par)
+            bind dx = (jx - st_get(kq + ".jx", 0.0)) * sc
+            bind dy = (jy - st_get(kq + ".jy", 0.0)) * sc
+            bind dz = (jz - st_get(kq + ".jz", 0.0)) * sc
+            bind pm = [list_get(pt, 3), list_get(pt, 4), list_get(pt, 5), list_get(pt, 6), list_get(pt, 7), list_get(pt, 8), list_get(pt, 9), list_get(pt, 10), list_get(pt, 11)]
+            bind o = m3_ap(pm, dx, dy, dz)
+            bind px = list_get(pt, 0) + list_get(o, 0) bind py = list_get(pt, 1) + list_get(o, 1) bind pz = list_get(pt, 2) + list_get(o, 2)
+            bind m = m3_mul(pm, ml)
+        }
+        st_set(pre + nm, [px, py, pz, list_get(m, 0), list_get(m, 1), list_get(m, 2), list_get(m, 3), list_get(m, 4), list_get(m, 5), list_get(m, 6), list_get(m, 7), list_get(m, 8)])
+        if draw && !l_has(hide, nm) {
+            bind h = st_get(kp + ".h", 0.0 - 1.0)
+            if h >= 0.0 { plat_bake_draw(h, px, py, pz, list_get(m, 0), list_get(m, 1), list_get(m, 2), list_get(m, 3), list_get(m, 4), list_get(m, 5), sc) }
+        }
+        bind i = i + 1.0
+    }
+    return true
+}
+# world point of a marker kind (k-th of that kind), from the last rig pass; [] when there is none
+fn mch_mark(u, id, kind, k) {
+    bind mk = st_get(mm_k(id, "marks"), [])
+    bind n = 0.0
+    bind i = 0.0
+    while i + 4.0 < len(mk) {
+        if list_get(mk, i) == kind {
+            if n == k {
+                bind part = list_get(mk, i + 1.0)
+                bind pt = st_get("mx" + num_str(u) + "." + part, [])
+                if len(pt) < 11.5 { return [] }
+                bind kp = mm_k(id, part)
+                bind sc = mg(u, "scale")
+                bind dx = (list_get(mk, i + 2.0) - st_get(kp + ".jx", 0.0)) * sc
+                bind dy = (list_get(mk, i + 3.0) - st_get(kp + ".jy", 0.0)) * sc
+                bind dz = (list_get(mk, i + 4.0) - st_get(kp + ".jz", 0.0)) * sc
+                bind o = m3_ap([list_get(pt, 3), list_get(pt, 4), list_get(pt, 5), list_get(pt, 6), list_get(pt, 7), list_get(pt, 8), list_get(pt, 9), list_get(pt, 10), list_get(pt, 11)], dx, dy, dz)
+                return [list_get(pt, 0) + list_get(o, 0), list_get(pt, 1) + list_get(o, 1), list_get(pt, 2) + list_get(o, 2)]
+            }
+            bind n = n + 1.0
+        }
+        bind i = i + 5.0
+    }
+    return []
+}
+fn mch_mark_count(id, kind) {
+    bind mk = st_get(mm_k(id, "marks"), [])
+    bind n = 0.0
+    bind i = 0.0
+    while i + 4.0 < len(mk) {
+        if list_get(mk, i) == kind { bind n = n + 1.0 }
+        bind i = i + 5.0
+    }
+    return n
+}
+fn mch_has_part(id, nm) { return l_has(st_get(mm_k(id, "parts"), []), nm) }
+
+# ── the procedural animation: every part's local angles from the unit's state ─
+fn mch_pose(u, t) {
+    bind id = mgs(u, "id")
+    mq_clear(u, id)
+    bind ctrl = mgs(u, "ctrl")
+    bind st = mgs(u, "st")
+    bind ph = mg(u, "ph")
+    bind amp = clampf(mg(u, "mvamp"), 0.0, 1.0)
+    bind lf = mg(u, "lean_f")
+    bind lr = mg(u, "lean_r")
+    bind air = mg(u, "ground") < 0.5
+    bind dash = mg(u, "dash_t") > 0.0
+    bind aimp = mg(u, "aim_p")
+    bind aimy = clampf(mg(u, "aim_y"), 0.0 - 0.7, 0.7)
+    bind idle = sin(t * 2.2 + u * 1.7)
+    if ctrl == "drive" { mch_pose_quad(u, t, ph, amp, lf, lr, air, dash) return 0.0 }
+    # body
+    mq(u, "pelvis", lf * 0.22, 0.0, 0.0 - lr * 0.2)
+    mq(u, "torso", lf * 0.18 + idle * 0.02, aimy * 0.6, 0.0 - lr * 0.1)
+    mq(u, "head", 0.0 - aimp * 0.4, aimy * 0.4, 0.0)
+    # legs: swing along the direction of travel
+    bind mdir = mg(u, "mvdir")
+    bind fw = cos(mdir)
+    bind sw = sin(mdir)
+    bind sl = sin(ph)
+    bind lp = 0.0 - sl * 0.6 * amp * fw
+    bind lrl = sl * 0.32 * amp * sw
+    bind kn_l = max(0.0, cos(ph)) * 0.75 * amp + 0.06
+    bind kn_r = max(0.0, 0.0 - cos(ph)) * 0.75 * amp + 0.06
+    mq(u, "leg_l", lp - 0.04, 0.0, lrl - 0.03)
+    mq(u, "leg_r", 0.0 - lp - 0.04, 0.0, 0.0 - lrl + 0.03)
+    mq(u, "shin_l", kn_l, 0.0, 0.0)
+    mq(u, "shin_r", kn_r, 0.0, 0.0)
+    if dash && !air {
+        # skating dash: legs trail, body leans into it
+        mq(u, "leg_l", 0.35 * fw - 0.1, 0.0, 0.25 * sw - 0.05)
+        mq(u, "leg_r", 0.25 * fw - 0.1, 0.0, 0.25 * sw + 0.05)
+        mq(u, "shin_l", 0.55, 0.0, 0.0)
+        mq(u, "shin_r", 0.45, 0.0, 0.0)
+    }
+    if air {
+        bind tuck = sel(dash, 0.5, 0.35 + clampf(0.0 - mg(u, "vy") * 0.03, 0.0 - 0.2, 0.3))
+        mq(u, "leg_l", 0.0 - tuck, 0.0, 0.0 - 0.08)
+        mq(u, "leg_r", 0.0 - tuck * 0.4, 0.0, 0.08)
+        mq(u, "shin_l", tuck * 1.6, 0.0, 0.0)
+        mq(u, "shin_r", tuck * 1.1, 0.0, 0.0)
+    }
+    # arms: guns forward by default, the firing arm thrusts out
+    bind fl = clampf(mg(u, "fire_l") * 4.0, 0.0, 1.0)
+    bind fr = clampf(mg(u, "fire_r") * 4.0, 0.0, 1.0)
+    bind armw = sin(ph) * 0.25 * amp * fw
+    bind al = 0.0 - 0.22 - fl * 0.75 + armw
+    bind fol = 0.0 - 1.0 + fl * 0.4
+    bind ar = 0.0 - 0.22 - fr * 0.75 - armw
+    bind fo_r = 0.0 - 1.0 + fr * 0.4
+    if mg(u, "guard") > 0.5 {
+        bind al = 0.0 - 1.1 bind fol = 0.0 - 1.2 bind ar = 0.0 - 1.1 bind fo_r = 0.0 - 1.2
+    }
+    if mg(u, "melee_t") > 0.0 {
+        # a big swing with the leading arm
+        bind k = mg(u, "melee_t") / max(0.01, mg(u, "melee_len"))
+        bind ar = 0.0 - 2.2 + (1.0 - k) * 2.6
+        bind fo_r = 0.0 - 0.3
+    }
+    mq(u, "arm_l", al, 0.0, 0.0 - 0.1 - mg(u, "recoil_l") * 0.1)
+    mq(u, "arm_r", ar, 0.0, 0.1 + mg(u, "recoil_r") * 0.1)
+    mq(u, "fore_l", fol, 0.0, 0.0)
+    mq(u, "fore_r", fo_r, 0.0, 0.0)
+    # guns: level, aimed at the lock, kicked by recoil
+    mq(u, "gun_l", 0.0 - al - fol - aimp - mg(u, "recoil_l") * 0.4, 0.0, 0.0)
+    mq(u, "gun_r", 0.0 - ar - fo_r - aimp - mg(u, "recoil_r") * 0.4, 0.0, 0.0)
+    # wings, halo, back
+    bind flap = sin(t * sel(air, 9.0, 2.5) + u) * sel(air, 0.35, 0.08)
+    mq(u, "wing_l", 0.0, 0.0 - 0.1 - lf * 0.2, flap)
+    mq(u, "wing_r", 0.0, 0.1 + lf * 0.2, 0.0 - flap)
+    mq(u, "halo", 0.0, t * 1.5, 0.0)
+    mq(u, "back", 0.0 - lf * 0.15, 0.0, 0.0)
+    if ctrl == "hover" {
+        # hull rides level, the turret tracks the lock
+        mq(u, "pelvis", lf * 0.08, 0.0, 0.0 - lr * 0.08)
+        mq(u, "torso", 0.0, mg(u, "turret"), 0.0)
+        mq(u, "arm_l", aimp * 0.6, 0.0, 0.0)
+        mq(u, "arm_r", aimp * 0.6 - mg(u, "recoil_r") * 0.3, 0.0, 0.0)
+        mq(u, "head", 0.0, 0.0, 0.0)
+    }
+    if mg(u, "hit_t") > 0.0 {
+        bind k = mg(u, "hit_t") / 0.35
+        mq_add(u, "torso", 0.0 - 0.45 * k, 0.0, 0.0)
+        mq_add(u, "head", 0.0 - 0.3 * k, 0.0, 0.0)
+        mq_add(u, "arm_l", 0.4 * k, 0.0, 0.0 - 0.3 * k)
+        mq_add(u, "arm_r", 0.4 * k, 0.0, 0.3 * k)
+    }
+    if st == "win" {
+        mq(u, "arm_r", 0.0 - 2.9, 0.0, 0.2)
+        mq(u, "fore_r", 0.0 - 0.2, 0.0, 0.0)
+        mq(u, "head", 0.0 - 0.2, 0.0, 0.0)
+    }
+    # rocket fist out: hidden on the arm (the projectile draws it)
+    return 0.0
+}
+fn mch_pose_quad(u, t, ph, amp, lf, lr, air, dash) {
+    bind g = 0.55 * amp + sel(dash, 0.2, 0.0)
+    bind a = sin(ph) * g
+    bind b = 0.0 - sin(ph) * g
+    mq(u, "leg_fl", a, 0.0, 0.0)
+    mq(u, "leg_br", a * 0.9, 0.0, 0.0)
+    mq(u, "leg_fr", b, 0.0, 0.0)
+    mq(u, "leg_bl", b * 0.9, 0.0, 0.0)
+    mq(u, "shin_fl", max(0.0, cos(ph)) * 0.6 * amp, 0.0, 0.0)
+    mq(u, "shin_br", max(0.0, cos(ph)) * 0.6 * amp, 0.0, 0.0)
+    mq(u, "shin_fr", max(0.0, 0.0 - cos(ph)) * 0.6 * amp, 0.0, 0.0)
+    mq(u, "shin_bl", max(0.0, 0.0 - cos(ph)) * 0.6 * amp, 0.0, 0.0)
+    if air {
+        mq(u, "leg_fl", 0.0 - 0.7, 0.0, 0.0) mq(u, "leg_fr", 0.0 - 0.7, 0.0, 0.0)
+        mq(u, "leg_bl", 0.7, 0.0, 0.0) mq(u, "leg_br", 0.7, 0.0, 0.0)
+    }
+    mq(u, "pelvis", lf * 0.1, 0.0, 0.0 - lr * 0.25)
+    mq(u, "head", 0.0 - mg(u, "aim_p") * 0.5 + sin(ph * 2.0) * 0.04 * amp - mg(u, "melee_t") * 2.0, mg(u, "aim_y") * 0.5, 0.0)
+    mq(u, "tail", 0.2, sin(t * 3.0 + ph) * 0.35 - lr * 0.5, 0.0)
+    mq(u, "gun_l", 0.0 - mg(u, "aim_p") - mg(u, "recoil_l") * 0.3, mg(u, "aim_y"), 0.0)
+    mq(u, "gun_r", 0.0 - mg(u, "aim_p") - mg(u, "recoil_r") * 0.3, mg(u, "aim_y"), 0.0)
+}
+
+# ── the whole mech: shadow, rig, glows and thrusters ──────────────────────────
+fn mch_draw_mech(u, t) {
+    bind id = mgs(u, "id")
+    if !mch_model_load(id) {
+        plat_color(mch_mcol(id))
+        plat_shape("capsule", mg(u, "x"), mg(u, "y") - 1.6, mg(u, "z"), 0.8, 1.6, 0.8, 0.0, mg(u, "yaw"), 0.0, 0.0)
+        return 0.0
+    }
+    bind x = mg(u, "x")
+    bind y = mg(u, "y")
+    bind z = mg(u, "z")
+    bind sc = mg(u, "scale")
+    bind fy = mch_floor_at(x, z, y)
+    if fy < 50.0 {
+        bind hk = clampf(1.0 - (fy - y) * 0.05, 0.3, 1.0)
+        plat_tm_quad(0.0 - 2.0, x, fy - 0.04, z, 1.6 * sc * hk, 0.0, 0.0, 0.0, 0.0, 1.6 * sc * hk, 0.0, 0.5, 0.0, 0.0)
+    }
+    mch_pose(u, t)
+    bind tilt = mg(u, "tilt")
+    bind hide = list_new()
+    if mg(u, "fist_out") > 0.5 { bind hide = list_push(hide, "fist_r") }
+    if mgs(u, "ctrl") == "bits" { bind hide = mch_bits_hidden(u, hide) }
+    # cloaked: the body flickers out
+    bind vis = true
+    if mg(u, "cloak_t") > 0.0 && floor(t * 30.0) % 3.0 > 0.5 { bind vis = false }
+    if mg(u, "blink_t") > 0.0 { bind vis = false }
+    mch_rig(u, id, x, y + mg(u, "bob"), z, mg(u, "yaw"), tilt, mg(u, "roll"), sc, vis, hide)
+    if !vis { return 0.0 }
+    bind col = mch_mcol(id)
+    # eyes
+    bind e = mch_mark(u, id, "eye", 0.0)
+    if len(e) > 2.5 { plat_tm_billboard(0.0 - 1.0, list_get(e, 0), list_get(e, 1), list_get(e, 2), 0.5 * sc + sin(t * 8.0) * 0.05, 0.0, sel(mg(u, "hp") <= 0.0, c_rgb(80.0, 80.0, 80.0), c_rgb(255.0, 250.0, 220.0)), 0.85, 1.0) }
+    # thrusters: a flame along the dash, a glow at rest
+    bind n = mch_mark_count(id, "thrust")
+    bind k = 0.0
+    bind power = sel(mg(u, "dash_t") > 0.0 || mg(u, "thrusting") > 0.5, 1.0, sel(mg(u, "ground") < 0.5, 0.5, 0.15))
+    while k < n {
+        bind p = mch_mark(u, id, "thrust", k)
+        if len(p) > 2.5 {
+            bind fl = power * (0.8 + sin(t * 40.0 + k * 2.0) * 0.2) * sc
+            plat_tm_billboard(0.0 - 1.0, list_get(p, 0), list_get(p, 1), list_get(p, 2), 0.7 * fl + 0.15, 0.0, c_rgb(120.0, 200.0, 255.0), 0.9, 1.0)
+            if power > 0.45 {
+                bind bx = 0.0 - sin(mg(u, "yaw")) * 1.4 * fl
+                bind bz = 0.0 - cos(mg(u, "yaw")) * 1.4 * fl
+                plat_tm_billboard(0.0 - 1.0, list_get(p, 0) + bx, list_get(p, 1) + 0.3 * fl, list_get(p, 2) + bz, 0.5 * fl, 0.0, c_rgb(255.0, 170.0, 80.0), 0.6, 1.0)
+            }
+        }
+        bind k = k + 1.0
+    }
+    # overdrive aura, guard field, hit flash
+    if mg(u, "od_t") > 0.0 {
+        bind k = 0.0
+        while k < 5.0 {
+            bind a = t * 3.0 + k * 1.2566
+            plat_tm_billboard(0.0 - 1.0, x + cos(a) * 1.3 * sc, y - 1.2 * sc - sin(t * 4.0 + k) * 0.9 * sc, z + sin(a) * 1.3 * sc, 0.8 * sc, 0.0, c_hsv_m(t * 0.4 + k * 0.2), 0.5, 1.0)
+            bind k = k + 1.0
+        }
+    }
+    if mg(u, "flash") > 0.0 { plat_tm_billboard(0.0 - 1.0, x, y - 1.8 * sc, z, 3.4 * sc, 0.0, c_rgb(255.0, 255.0, 255.0), mg(u, "flash") * 3.0, 1.0) }
+    return 0.0
+}
+# a rainbow colour around the hue wheel (0..1 wraps)
+fn c_hsv_m(h) {
+    bind h = (h - floor(h)) * 6.0
+    bind f = h - floor(h)
+    bind q = 255.0 * (1.0 - f)
+    bind p = 255.0 * f
+    if h < 1.0 { return c_rgb(255.0, p, 60.0) }
+    if h < 2.0 { return c_rgb(q, 255.0, 60.0) }
+    if h < 3.0 { return c_rgb(60.0, 255.0, p) }
+    if h < 4.0 { return c_rgb(60.0, q, 255.0) }
+    if h < 5.0 { return c_rgb(p, 60.0, 255.0) }
+    return c_rgb(255.0, 60.0, q)
+}

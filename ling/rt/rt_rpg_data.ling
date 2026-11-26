@@ -1,0 +1,641 @@
+# rt_rpg_data.ling - data for the "rpg" mode (LingRPG): the five notes, game tables from data/*.txt,
+# the party, inventory and gear, story flags, save slots, sprite sheets and sound.
+# Tables are pipe-delimited text, one record per line (GDD 8.4); values live in the st_* store as
+# "<table>.<id>.<column>" with the ids in the list "<table>_ids".
+
+fn rpg_on() { return st_get("rpg_on", 0.0) > 0.5 }
+
+# ── the five notes (GDD 3) ───────────────────────────────────────────────────
+fn rpg_notes() { return ["gong", "shang", "jue", "zhi", "yu"] }
+fn rpg_note_idx(n) { return l_index(rpg_notes(), n) }
+fn rpg_note_name(n) {
+    bind i = rpg_note_idx(n)
+    if i < 0.0 { return "-" }
+    return list_get(["Gong", "Shang", "Jue", "Zhi", "Yu"], i)
+}
+fn rpg_note_phase(n) {
+    bind i = rpg_note_idx(n)
+    if i < 0.0 { return "" }
+    return list_get(["Earth", "Metal", "Wood", "Fire", "Water"], i)
+}
+# gong ochre, shang silver, jue green, zhi vermilion (#d0102b), yu indigo (GDD 11)
+fn rpg_note_col(n) {
+    bind i = rpg_note_idx(n)
+    if i == 0.0 { return c_rgb(214.0, 160.0, 64.0) }
+    if i == 1.0 { return c_rgb(196.0, 206.0, 222.0) }
+    if i == 2.0 { return c_rgb(96.0, 186.0, 104.0) }
+    if i == 3.0 { return c_rgb(208.0, 16.0, 43.0) }
+    if i == 4.0 { return c_rgb(92.0, 96.0, 200.0) }
+    return c_rgb(160.0, 160.0, 160.0)
+}
+# the note whose phase generates n's phase (wood > fire > earth > metal > water > wood)
+fn rpg_note_gen(n) {
+    bind i = rpg_note_idx(n)
+    if i < 0.0 { return "" }
+    return list_get(["zhi", "gong", "yu", "jue", "shang"], i)
+}
+
+# ── palette (paper, ink and vermilion) ───────────────────────────────────────
+fn rpg_c(name) {
+    if name == "paper" { return c_rgb(244.0, 236.0, 216.0) }
+    if name == "paper2" { return c_rgb(228.0, 216.0, 190.0) }
+    if name == "ink" { return c_rgb(34.0, 30.0, 36.0) }
+    if name == "ink2" { return c_rgb(92.0, 80.0, 76.0) }
+    if name == "red" { return c_rgb(208.0, 16.0, 43.0) }
+    if name == "gold" { return c_rgb(222.0, 172.0, 70.0) }
+    if name == "hp" { return c_rgb(196.0, 52.0, 60.0) }
+    if name == "br" { return c_rgb(64.0, 122.0, 210.0) }
+    if name == "green" { return c_rgb(70.0, 160.0, 90.0) }
+    if name == "white" { return c_rgb(255.0, 255.0, 255.0) }
+    return c_rgb(255.0, 0.0, 255.0)
+}
+
+# ── tables ───────────────────────────────────────────────────────────────────
+fn rpg_tbl_cols(name) {
+    if name == "party" { return ["id", "name", "note", "hp", "breath", "tone", "body", "ear", "spirit", "hp_g", "breath_g", "tone_g", "body_g", "ear_g", "spirit_g", "skills", "hz", "sprite"] }
+    if name == "enemies" { return ["id", "name", "note", "hp", "tone", "body", "ear", "xp", "gold", "drop", "sprite", "size", "ai"] }
+    if name == "items" { return ["id", "name", "kind", "hp", "breath", "tone", "body", "ear", "spirit", "price", "desc"] }
+    if name == "skills" { return ["id", "name", "cost", "kind", "power", "note", "target", "desc"] }
+    if name == "troops" { return ["id", "enemies", "bg", "music", "flee", "win"] }
+    if name == "trials" { return ["id", "name", "sprite", "phrases", "song", "flag", "done"] }
+    if name == "shops" { return ["id", "items"] }
+    return ["id"]
+}
+fn rpg_tbl_names() { return ["party", "enemies", "items", "skills", "troops", "trials", "shops"] }
+fn rpg_tbl_load_all() {
+    bind names = rpg_tbl_names()
+    bind i = 0.0
+    while i < len(names) {
+        rpg_tbl_load(list_get(names, i))
+        bind i = i + 1.0
+    }
+    rpg_tempo_load()
+}
+fn rpg_tbl_load(name) {
+    if st_get("rtl_" + name, 0.0) > 0.5 { return 0.0 }
+    st_set("rtl_" + name, 1.0)
+    st_lclear(name + "_ids")
+    bind cols = rpg_tbl_cols(name)
+    bind lines = str_split(plat_read(game_path("data/" + name + ".txt")), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        if ln != "" && !str_starts_with(ln, "#") {
+            bind f = str_split(ln, "|")
+            bind id = str_trim(list_get(f, 0))
+            if id != "" {
+                st_lpush(name + "_ids", id)
+                bind c = 1.0
+                while c < len(cols) {
+                    bind v = ""
+                    if c < len(f) { bind v = str_trim(list_get(f, c)) }
+                    st_set(name + "." + id + "." + list_get(cols, c), v)
+                    bind c = c + 1.0
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+# a table cell as text / as a number
+fn rpg_t(tbl, id, col) { return st_get(tbl + "." + id + "." + col, "") }
+fn rpg_tn(tbl, id, col) {
+    bind v = rpg_t(tbl, id, col)
+    if v == "" { return 0.0 }
+    return to_number(v)
+}
+fn rpg_has(tbl, id) { return rpg_t(tbl, id, list_get(rpg_tbl_cols(tbl), 1)) != "" }
+# "a,b,c" -> list of trimmed, non-empty strings
+fn rpg_csv(s) {
+    bind out = []
+    bind p = str_split(s, ",")
+    bind i = 0.0
+    while i < len(p) {
+        bind t = str_trim(list_get(p, i))
+        if t != "" { bind out = list_push(out, t) }
+        bind i = i + 1.0
+    }
+    return out
+}
+
+# ── story flags ──────────────────────────────────────────────────────────────
+fn rpg_flag(name) { return st_get("rf." + name, 0.0) }
+fn rpg_flag_set(name, v) {
+    if l_index(st_get("rf_names", []), name) < 0.0 { st_set("rf_names", list_push(st_get("rf_names", []), name)) }
+    st_set("rf." + name, v)
+    st_set("rpg_flags_dirty", 1.0)
+}
+# conditions: flag:x  !flag:x  flag:x>=2  item:x  !item:x  party:x  !party:x  note:x (the lead's note);
+# several joined with " & "
+fn rpg_cond(s) {
+    bind s = str_trim(s)
+    if s == "" { return true }
+    if str_find(s, "&") >= 0.0 {
+        bind parts = str_split(s, "&")
+        bind i = 0.0
+        while i < len(parts) {
+            if !rpg_cond(list_get(parts, i)) { return false }
+            bind i = i + 1.0
+        }
+        return true
+    }
+    bind neg = str_starts_with(s, "!")
+    if neg { bind s = str_trim(str_slice(s, 1.0, str_len(s) - 1.0)) }
+    bind ok = false
+    bind ci = str_find(s, ":")
+    if ci > 0.0 {
+        bind kind = str_slice(s, 0.0, ci)
+        bind arg = str_trim(str_slice(s, ci + 1.0, str_len(s) - ci - 1.0))
+        if kind == "flag" {
+            bind ge = str_find(arg, ">=")
+            if ge > 0.0 { bind ok = rpg_flag(str_slice(arg, 0.0, ge)) >= to_number(str_slice(arg, ge + 2.0, str_len(arg) - ge - 2.0)) }
+            else { bind ok = rpg_flag(arg) > 0.5 }
+        }
+        else if kind == "item" { bind ok = rpg_inv(arg) > 0.5 }
+        else if kind == "party" { bind ok = l_index(rpg_party(), arg) >= 0.0 }
+        else if kind == "note" { bind ok = rpg_lead_note() == arg }
+    }
+    if neg { return !ok }
+    return ok
+}
+
+# ── party ────────────────────────────────────────────────────────────────────
+fn rpg_party() { return st_get("rp_party", []) }
+fn rpg_pm(id, k) { return st_get("pm." + id + "." + k, 0.0) }
+fn rpg_pm_s(id, k) { return st_get("pm." + id + "." + k, "") }
+fn rpg_pm_set(id, k, v) { st_set("pm." + id + "." + k, v) }
+fn rpg_join(id) {
+    if !rpg_has("party", id) { return 0.0 }
+    if l_index(rpg_party(), id) >= 0.0 { return 0.0 }
+    st_set("rp_party", list_push(rpg_party(), id))
+    if rpg_pm(id, "lv") < 1.0 {
+        rpg_pm_set(id, "lv", 1.0)
+        rpg_pm_set(id, "xp", 0.0)
+        rpg_pm_set(id, "note", rpg_t("party", id, "note"))
+        rpg_pm_set(id, "notes", rpg_t("party", id, "note"))
+        rpg_pm_set(id, "g_string", "")
+        rpg_pm_set(id, "g_bridge", "")
+        rpg_pm_set(id, "g_tassel", "")
+    }
+    rpg_pm_set(id, "hp", rpg_stat(id, "hp"))
+    rpg_pm_set(id, "br", rpg_stat(id, "breath"))
+    return 1.0
+}
+fn rpg_party_leave(id) {
+    bind p = rpg_party()
+    bind k = l_index(p, id)
+    if k < 0.0 { return 0.0 }
+    bind out = []
+    bind i = 0.0
+    while i < len(p) {
+        if i != k { bind out = list_push(out, list_get(p, i)) }
+        bind i = i + 1.0
+    }
+    st_set("rp_party", out)
+    return 1.0
+}
+fn rpg_lead() {
+    bind p = rpg_party()
+    if len(p) < 0.5 { return "" }
+    bind k = clampf(st_get("rp_lead", 0.0), 0.0, len(p) - 1.0)
+    return list_get(p, k)
+}
+fn rpg_lead_note() {
+    bind l = rpg_lead()
+    if l == "" { return "" }
+    return rpg_pm_s(l, "note")
+}
+fn rpg_knows(id, note) { return l_index(rpg_csv(rpg_pm_s(id, "notes")), note) >= 0.0 }
+fn rpg_teach(id, note) {
+    if rpg_knows(id, note) || rpg_note_idx(note) < 0.0 { return 0.0 }
+    bind cur = rpg_pm_s(id, "notes")
+    rpg_pm_set(id, "notes", sel(cur == "", note, cur + "," + note))
+    return 1.0
+}
+# a stat with level growth and gear: hp breath tone body ear spirit
+fn rpg_stat(id, stat) {
+    bind lv = max(1.0, rpg_pm(id, "lv"))
+    bind v = rpg_tn("party", id, stat) + rpg_tn("party", id, stat + "_g") * (lv - 1.0)
+    bind slots = ["g_string", "g_bridge", "g_tassel"]
+    bind i = 0.0
+    while i < 3.0 {
+        bind it = rpg_pm_s(id, list_get(slots, i))
+        if it != "" { bind v = v + rpg_tn("items", it, stat) }
+        bind i = i + 1.0
+    }
+    return floor(v)
+}
+fn rpg_xp_next(lv) { return floor(18.0 * pow(lv, 1.55)) }
+# add xp to everyone standing; returns a list of "Name reached level N" lines
+fn rpg_gain_xp(amount) {
+    bind out = []
+    bind p = rpg_party()
+    bind i = 0.0
+    while i < len(p) {
+        bind id = list_get(p, i)
+        if rpg_pm(id, "hp") > 0.0 {
+            rpg_pm_set(id, "xp", rpg_pm(id, "xp") + amount)
+            bind guard = 0.0
+            while rpg_pm(id, "xp") >= rpg_xp_next(rpg_pm(id, "lv")) && rpg_pm(id, "lv") < 30.0 && guard < 30.0 {
+                rpg_pm_set(id, "xp", rpg_pm(id, "xp") - rpg_xp_next(rpg_pm(id, "lv")))
+                rpg_pm_set(id, "lv", rpg_pm(id, "lv") + 1.0)
+                rpg_pm_set(id, "hp", rpg_stat(id, "hp"))
+                rpg_pm_set(id, "br", rpg_stat(id, "breath"))
+                bind out = list_push(out, rpg_t("party", id, "name") + " reached level " + num_str(rpg_pm(id, "lv")) + "!")
+                bind guard = guard + 1.0
+            }
+        }
+        bind i = i + 1.0
+    }
+    return out
+}
+fn rpg_heal_all() {
+    bind p = rpg_party()
+    bind i = 0.0
+    while i < len(p) {
+        bind id = list_get(p, i)
+        rpg_pm_set(id, "hp", rpg_stat(id, "hp"))
+        rpg_pm_set(id, "br", rpg_stat(id, "breath"))
+        bind i = i + 1.0
+    }
+}
+fn rpg_heal(id, hp, br) {
+    rpg_pm_set(id, "hp", clampf(rpg_pm(id, "hp") + hp, 0.0, rpg_stat(id, "hp")))
+    rpg_pm_set(id, "br", clampf(rpg_pm(id, "br") + br, 0.0, rpg_stat(id, "breath")))
+}
+
+# ── inventory and gear ───────────────────────────────────────────────────────
+fn rpg_inv(id) { return st_get("inv." + id, 0.0) }
+fn rpg_inv_ids() { return st_get("inv_ids", []) }
+fn rpg_inv_add(id, n) {
+    if l_index(rpg_inv_ids(), id) < 0.0 { st_set("inv_ids", list_push(rpg_inv_ids(), id)) }
+    st_set("inv." + id, max(0.0, rpg_inv(id) + n))
+}
+fn rpg_gold() { return st_get("rpg_gold", 0.0) }
+fn rpg_gold_add(n) { st_set("rpg_gold", max(0.0, rpg_gold() + n)) }
+fn rpg_is_gear(id) { return l_has(["string", "bridge", "tassel"], rpg_t("items", id, "kind")) }
+# equip `it` (or "" to clear) in the slot of its kind; the old piece goes back to the bag
+fn rpg_equip(member, slot, it) {
+    bind old = rpg_pm_s(member, "g_" + slot)
+    if old != "" { rpg_inv_add(old, 1.0) }
+    rpg_pm_set(member, "g_" + slot, it)
+    if it != "" { rpg_inv_add(it, 0.0 - 1.0) }
+    rpg_pm_set(member, "hp", min(rpg_pm(member, "hp"), rpg_stat(member, "hp")))
+    rpg_pm_set(member, "br", min(rpg_pm(member, "br"), rpg_stat(member, "breath")))
+}
+# use a consumable on a member; returns a message, "" when it did nothing
+fn rpg_use_item(it, member) {
+    bind k = rpg_t("items", it, "kind")
+    if rpg_inv(it) < 0.5 { return "" }
+    if k == "revive" {
+        if rpg_pm(member, "hp") > 0.0 { return "" }
+        rpg_pm_set(member, "hp", floor(rpg_stat(member, "hp") * 0.5))
+    } else if k == "use" {
+        if rpg_pm(member, "hp") <= 0.0 { return "" }
+        if rpg_pm(member, "hp") >= rpg_stat(member, "hp") && rpg_pm(member, "br") >= rpg_stat(member, "breath") { return "" }
+        rpg_heal(member, rpg_tn("items", it, "hp"), rpg_tn("items", it, "breath"))
+    } else { return "" }
+    rpg_inv_add(it, 0.0 - 1.0)
+    return rpg_t("party", member, "name") + " used " + rpg_t("items", it, "name")
+}
+
+# ── new game ─────────────────────────────────────────────────────────────────
+fn rpg_new_game() {
+    bind keys = ["rp_party", "inv_ids", "rf_names"]
+    # forget the old members, items and flags
+    bind p = st_get("rp_party", [])
+    bind i = 0.0
+    while i < len(p) {
+        rpg_pm_set(list_get(p, i), "lv", 0.0)
+        bind i = i + 1.0
+    }
+    bind ids = st_get("party_ids", [])
+    bind i = 0.0
+    while i < len(ids) {
+        rpg_pm_set(list_get(ids, i), "lv", 0.0)
+        bind i = i + 1.0
+    }
+    bind inv = rpg_inv_ids()
+    bind i = 0.0
+    while i < len(inv) {
+        st_set("inv." + list_get(inv, i), 0.0)
+        bind i = i + 1.0
+    }
+    bind fl = st_get("rf_names", [])
+    bind i = 0.0
+    while i < len(fl) {
+        st_set("rf." + list_get(fl, i), 0.0)
+        bind i = i + 1.0
+    }
+    st_set("rp_party", [])
+    st_set("inv_ids", [])
+    st_set("rf_names", [])
+    st_set("rp_lead", 0.0)
+    st_set("rpg_gold", 30.0)
+    st_set("rpg_play_t", 0.0)
+    rpg_tbl_load_all()
+    rpg_join("lin")
+    rpg_inv_add("pine_tea", 3.0)
+    rpg_inv_add("lotus_seed", 1.0)
+    st_set("rpg_started", 1.0)
+}
+
+# ── save slots: %APPDATA%/LingRPG/slot<n>.txt, key=value lines (GDD 6.7) ─────
+fn rpg_save_dir() {
+    bind ad = env_get("APPDATA")
+    if ad != "" && ad != "()" { return p_join(ad, "LingRPG") }
+    bind hm = env_get("HOME")
+    if hm != "" && hm != "()" { return p_join(hm, ".lingrpg") }
+    return "saves"
+}
+fn rpg_slot_path(n) { return p_join(rpg_save_dir(), "slot" + num_str(n) + ".txt") }
+fn rpg_save(n) {
+    if !plat_can_write() { return false }
+    plat_mkdir(rpg_save_dir())
+    bind s = "# LingRPG save\n"
+    bind s = s + "scene=" + st_get("game_scene", "") + "\n"
+    bind s = s + "x=" + num_str(st_get("rpg_px", 0.0)) + "\nz=" + num_str(st_get("rpg_pz", 0.0)) + "\n"
+    bind s = s + "gold=" + num_str(rpg_gold()) + "\nlead=" + num_str(st_get("rp_lead", 0.0)) + "\n"
+    bind s = s + "time=" + num_str(floor(st_get("rpg_play_t", 0.0))) + "\n"
+    bind s = s + "area=" + st_get("rpg_area", "") + "\n"
+    bind p = rpg_party()
+    bind s = s + "party=" + list_join(p, ",") + "\n"
+    bind fields = ["lv", "xp", "hp", "br", "note", "notes", "g_string", "g_bridge", "g_tassel"]
+    bind i = 0.0
+    while i < len(p) {
+        bind id = list_get(p, i)
+        bind k = 0.0
+        while k < len(fields) {
+            bind f = list_get(fields, k)
+            bind s = s + "m." + id + "." + f + "=" + str(st_get("pm." + id + "." + f, "")) + "\n"
+            bind k = k + 1.0
+        }
+        bind i = i + 1.0
+    }
+    bind inv = rpg_inv_ids()
+    bind i = 0.0
+    while i < len(inv) {
+        if rpg_inv(list_get(inv, i)) > 0.0 { bind s = s + "inv." + list_get(inv, i) + "=" + num_str(rpg_inv(list_get(inv, i))) + "\n" }
+        bind i = i + 1.0
+    }
+    bind fl = st_get("rf_names", [])
+    bind i = 0.0
+    while i < len(fl) {
+        bind s = s + "flag." + list_get(fl, i) + "=" + num_str(rpg_flag(list_get(fl, i))) + "\n"
+        bind i = i + 1.0
+    }
+    plat_write(rpg_slot_path(n), s)
+    st_set("rpg_last_slot", n)
+    return true
+}
+# "Area - Lv 3 - 12:04" for the slot picker, "" when empty
+fn rpg_slot_summary(n) {
+    bind txt = plat_read(rpg_slot_path(n))
+    if txt == "" { return "" }
+    bind lines = str_split(txt, "\n")
+    bind area = ""
+    bind t = 0.0
+    bind lv = 1.0
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = list_get(lines, i)
+        if str_starts_with(ln, "area=") { bind area = str_slice(ln, 5.0, str_len(ln) - 5.0) }
+        if str_starts_with(ln, "time=") { bind t = to_number(str_slice(ln, 5.0, str_len(ln) - 5.0)) }
+        if str_starts_with(ln, "m.lin.lv=") { bind lv = to_number(str_slice(ln, 9.0, str_len(ln) - 9.0)) }
+        bind i = i + 1.0
+    }
+    bind m = floor(t / 60.0)
+    return area + "   Lv " + num_str(lv) + "   " + num_str(floor(m / 60.0)) + ":" + pad2(m % 60.0)
+}
+fn rpg_load(n) {
+    bind txt = plat_read(rpg_slot_path(n))
+    if txt == "" { return false }
+    rpg_new_game()
+    st_set("rp_party", [])
+    st_set("inv_ids", [])
+    st_set("inv.pine_tea", 0.0)
+    st_set("inv.lotus_seed", 0.0)
+    bind scene = ""
+    bind lines = str_split(txt, "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        bind eq = str_find(ln, "=")
+        if eq > 0.0 && !str_starts_with(ln, "#") {
+            bind k = str_slice(ln, 0.0, eq)
+            bind v = str_slice(ln, eq + 1.0, str_len(ln) - eq - 1.0)
+            if k == "scene" { bind scene = v }
+            else if k == "x" { st_set("rpg_load_x", to_number(v)) }
+            else if k == "z" { st_set("rpg_load_z", to_number(v)) }
+            else if k == "gold" { st_set("rpg_gold", to_number(v)) }
+            else if k == "lead" { st_set("rp_lead", to_number(v)) }
+            else if k == "time" { st_set("rpg_play_t", to_number(v)) }
+            else if k == "party" { st_set("rp_party", rpg_csv(v)) }
+            else if str_starts_with(k, "m.") {
+                bind f = str_split(k, ".")
+                if len(f) >= 3.0 {
+                    bind fld = list_get(f, 2)
+                    if l_has(["note", "notes", "g_string", "g_bridge", "g_tassel"], fld) { rpg_pm_set(list_get(f, 1), fld, v) }
+                    else { rpg_pm_set(list_get(f, 1), fld, to_number(v)) }
+                }
+            }
+            else if str_starts_with(k, "inv.") { rpg_inv_add(str_slice(k, 4.0, str_len(k) - 4.0), to_number(v)) }
+            else if str_starts_with(k, "flag.") { rpg_flag_set(str_slice(k, 5.0, str_len(k) - 5.0), to_number(v)) }
+        }
+        bind i = i + 1.0
+    }
+    if scene == "" { return false }
+    st_set("rpg_spawn", "@load")
+    st_set("rpg_last_slot", n)
+    game_goto(scene)
+    return true
+}
+
+# ── sprite sheets (exported by LingAnime: assets/sprites/<id>/<anim>/sheet.png + sheet.txt) ─
+# meta: [cols, rows, frames, fps, loop]; a missing sheet falls back to the still picture as 1 x 1
+fn rpg_sheet_meta(id, anim) {
+    bind key = "shm." + id + "." + anim
+    bind m = st_get(key, [])
+    if len(m) > 0.5 { return m }
+    bind txt = str_trim(plat_read(game_path("assets/sprites/" + id + "/" + anim + "/sheet.txt")))
+    bind m = [1.0, 1.0, 1.0, 1.0, 1.0]
+    st_set("shp." + id + "." + anim, "assets/images/sprites/" + id + ".png")
+    if txt != "" {
+        bind f = str_split(txt, "|")
+        if len(f) >= 7.0 {
+            bind m = [to_number(list_get(f, 0)), to_number(list_get(f, 1)), to_number(list_get(f, 2)), to_number(list_get(f, 3)), to_number(list_get(f, 6))]
+            st_set("shp." + id + "." + anim, "assets/sprites/" + id + "/" + anim + "/sheet.png")
+        }
+    }
+    st_set(key, m)
+    return m
+}
+fn rpg_sheet_frame(m, t) {
+    bind n = max(1.0, list_get(m, 2))
+    bind f = floor(max(0.0, t) * list_get(m, 3))
+    if list_get(m, 4) > 0.5 { return f % n }
+    return min(f, n - 1.0)
+}
+fn rpg_sheet_len(id, anim) {
+    bind m = rpg_sheet_meta(id, anim)
+    return list_get(m, 2) / max(1.0, list_get(m, 3))
+}
+# a 2D image handle (battle, menus)
+fn rpg_sheet_img(id, anim) {
+    bind key = "shi." + id + "." + anim
+    bind h = st_get(key, 0.0 - 2.0)
+    if h > 0.0 - 1.5 { return h }
+    rpg_sheet_meta(id, anim)
+    bind h = plat_image_load(game_path(st_get("shp." + id + "." + anim, "")))
+    st_set(key, h)
+    return h
+}
+# a 3D texture handle (field billboards)
+fn rpg_sheet_tex(id, anim) {
+    bind key = "sht." + id + "." + anim
+    bind h = st_get(key, 0.0 - 2.0)
+    if h > 0.0 - 1.5 { return h }
+    rpg_sheet_meta(id, anim)
+    bind h = plat_tex_load(game_path(st_get("shp." + id + "." + anim, "")), 1024.0)
+    st_set(key, h)
+    return h
+}
+# one frame on screen: centred on cx, standing on by, h pixels tall
+fn rpg_draw_sprite2d(id, anim, t, cx, by, h, alpha) {
+    bind img = rpg_sheet_img(id, anim)
+    if img < 0.0 { return 0.0 }
+    bind m = rpg_sheet_meta(id, anim)
+    bind cols = list_get(m, 0)
+    bind rows = list_get(m, 1)
+    bind f = rpg_sheet_frame(m, t)
+    bind col = f % cols
+    bind row = floor(f / cols)
+    bind fw = h
+    bind x0 = cx - fw * 0.5
+    bind y0 = by - h
+    plat_image_draw_clip(img, x0 - col * fw, y0 - row * h, cols * fw, rows * h, x0, y0, fw, h, alpha)
+    return 1.0
+}
+# one frame as an upright card in the world: feet at (x, y, z), `size` tall, facing -1 / 1 (paper flip)
+fn rpg_draw_sprite3d(id, anim, t, x, y, z, size, facing, tint, alpha) {
+    bind tex = rpg_sheet_tex(id, anim)
+    if tex < 0.0 { return 0.0 }
+    bind m = rpg_sheet_meta(id, anim)
+    bind cols = list_get(m, 0)
+    bind rows = list_get(m, 1)
+    bind f = rpg_sheet_frame(m, t)
+    bind col = f % cols
+    bind row = floor(f / cols)
+    bind yaw = cam_yaw()
+    bind hw = size * 0.5 * facing
+    bind hh = size * 0.5
+    plat_tm_quad_uv(tex, x, y - hh, z, cos(yaw) * hw, 0.0, 0.0 - sin(yaw) * hw, 0.0, hh, 0.0, tint, alpha, 0.0, 0.0, col / cols, row / rows, 1.0 / cols, 1.0 / rows)
+    return 1.0
+}
+fn rpg_portrait(who) {
+    bind key = "pti." + who
+    bind h = st_get(key, 0.0 - 2.0)
+    if h > 0.0 - 1.5 { return h }
+    bind p = game_path("assets/images/portraits/" + who + ".png")
+    bind h = 0.0 - 1.0
+    if file_exists(p) { bind h = plat_image_load(p) }
+    st_set(key, h)
+    return h
+}
+fn rpg_image(path) {
+    bind key = "rim." + path
+    bind h = st_get(key, 0.0 - 2.0)
+    if h > 0.0 - 1.5 { return h }
+    bind h = 0.0 - 1.0
+    if file_exists(game_path(path)) { bind h = plat_image_load(game_path(path)) }
+    st_set(key, h)
+    return h
+}
+# a picture stretched to cover a rectangle, cropped to keep its aspect
+fn rpg_draw_cover(img, x, y, w, h, alpha) {
+    if img < 0.0 { return 0.0 }
+    bind iw = max(1.0, plat_image_w(img))
+    bind ih = max(1.0, plat_image_h(img))
+    bind k = max(w / iw, h / ih)
+    bind dw = iw * k
+    bind dh = ih * k
+    plat_image_draw_clip(img, x + (w - dw) * 0.5, y + (h - dh) * 0.5, dw, dh, x, y, w, h, alpha)
+    return 1.0
+}
+
+# ── sound ────────────────────────────────────────────────────────────────────
+fn rpg_sfx(name) { return rpg_sfx_p(name, 0.8, 1.0) }
+fn rpg_sfx_p(name, vol, pitch) {
+    if !plat_has_audio() { return 0.0 }
+    bind key = "rsx." + name
+    bind id = st_get(key, 0.0 - 2.0)
+    if id < 0.0 - 1.5 {
+        bind id = plat_sample_load(game_path("assets/sfx/" + name + ".wav"))
+        st_set(key, id)
+    }
+    if id >= 0.0 { plat_sample_play_pitch(id, vol * st_get("rpg_sfx_vol", 1.0), pitch) }
+    return 0.0
+}
+fn rpg_qin(note) { rpg_sfx_p("qin_" + note, 0.9, 1.0) }
+fn rpg_tempo_load() {
+    bind lines = str_split(plat_read(game_path("assets/music/tempo.txt")), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        bind eq = str_find(ln, "=")
+        if eq > 0.0 && !str_starts_with(ln, "#") { st_set("rbpm." + str_slice(ln, 0.0, eq), to_number(str_slice(ln, eq + 1.0, str_len(ln) - eq - 1.0))) }
+        bind i = i + 1.0
+    }
+}
+fn rpg_bpm() { return st_get("rbpm." + st_get("rpg_music", ""), 90.0) }
+# play assets/music/<name>.wav (looped by rpg_music_tick); the same name keeps playing
+fn rpg_music(name) {
+    if !plat_has_audio() { return 0.0 }
+    if name == st_get("rpg_music", "") && st_get("rpg_music_id", 0.0 - 1.0) >= 0.0 { return 0.0 }
+    st_set("rpg_music", name)
+    if name == "" || name == "none" {
+        plat_music_stop()
+        st_set("rpg_music_id", 0.0 - 1.0)
+        return 0.0
+    }
+    bind key = "rmu." + name
+    bind id = st_get(key, 0.0 - 2.0)
+    if id < 0.0 - 1.5 {
+        bind id = plat_music_load(game_path("assets/music/" + name + ".wav"))
+        st_set(key, id)
+        if id >= 0.0 { st_set("rmd." + name, plat_music_duration(id)) }
+    }
+    st_set("rpg_music_id", id)
+    st_set("rpg_music_loop", 1.0)
+    if id >= 0.0 {
+        plat_music_volume(st_get("rpg_music_vol", 0.75))
+        plat_music_play(id)
+        st_set("game_music_cur", "")
+    }
+    return 0.0
+}
+fn rpg_music_once(name) {
+    rpg_music(name)
+    st_set("rpg_music_loop", 0.0)
+}
+fn rpg_music_tick() {
+    if !plat_has_audio() { return 0.0 }
+    bind id = st_get("rpg_music_id", 0.0 - 1.0)
+    if id < 0.0 { return 0.0 }
+    bind dur = st_get("rmd." + st_get("rpg_music", ""), 0.0)
+    if st_get("rpg_music_loop", 1.0) > 0.5 && dur > 1.0 && plat_music_pos() >= dur - 0.06 { plat_music_play(id) }
+    # duck under voice lines and spirit songs
+    bind target = st_get("rpg_music_vol", 0.75) * sel(st_get("rpg_duck", 0.0) > 0.5, 0.35, 1.0)
+    bind cur = st_get("rpg_music_cur_vol", target)
+    bind cur = cur + (target - cur) * min(1.0, game_dt() * 6.0)
+    st_set("rpg_music_cur_vol", cur)
+    plat_music_volume(cur)
+    return 0.0
+}
+# where in the beat grid we are: 0 on the beat, rising to 1 just before the next
+fn rpg_beat_phase() {
+    bind b = plat_music_pos() * rpg_bpm() / 60.0
+    return b - floor(b)
+}
+fn rpg_beat_len() { return 60.0 / max(30.0, rpg_bpm()) }

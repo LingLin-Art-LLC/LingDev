@@ -1,0 +1,21 @@
+# LingDev project
+name=LingBreaker
+title=Ling Breaker
+version=0.1.0
+author=LingDev demo
+start=scenes/title.lscene
+window=1280x720
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/stage1.lscene
+scene=scenes/stage2.lscene
+scene=scenes/stage3.lscene
+scene=scenes/stage4.lscene
+scene=scenes/stage5.lscene
+scene=scenes/title.lscene
+scene=scenes/select.lscene
+scene=scenes/gameover.lscene
+scene=scenes/victory.lscene

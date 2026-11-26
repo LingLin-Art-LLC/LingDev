@@ -1,0 +1,331 @@
+# rt_arena_ai.ling - the CPU fighters (versus, arcade, Job Path trials) and the monsters of the field.
+# A CPU fighter writes the same input a player makes (buffered presses, held guard, a move direction),
+# deciding a few times a second; its level (1-8) sets reaction time, guarding, and how well it combos.
+
+fn arn_ai_press(u, b) { fs(u, "b_" + b, 0.2) }
+fn arn_ai(u, dt) {
+    bind lvl = clampf(fg(u, "cpu"), 1.0, 8.0)
+    fs(u, "ai_t", fg(u, "ai_t") - dt)
+    fs(u, "ai_g", max(0.0, fg(u, "ai_g") - dt))
+    fs(u, "in_g", sel(fg(u, "ai_g") > 0.0, 1.0, 0.0))
+    fs(u, "in_jh", sel(fg(u, "vy") < 0.0, 1.0, 0.0))
+    fs(u, "in_hh", 0.0)
+    bind t = fg(u, "lock")
+    if t < 0.0 || !arn_alive(t) { bind t = arn_nearest_foe(u, 40.0, 0.0) }
+    if t < 0.0 {
+        fs(u, "ai_mm", 0.0)
+        return 0.0
+    }
+    bind d = arn_dist(u, t)
+    bind toward = arn_yaw_to(u, fg(t, "x"), fg(t, "z"))
+    bind cls = fgs(u, "wclass")
+    bind ranged = cls == "bow" || cls == "magic" || cls == "light"
+    # keep moving between decisions
+    if fg(u, "ai_t") > 0.0 { return 0.0 }
+    fs(u, "ai_t", max(0.07, 0.42 - lvl * 0.04) * (0.7 + rand() * 0.6))
+    bind mx = sin(toward)
+    bind mz = cos(toward)
+    bind mm = 0.0
+    # danger: the foe is swinging close by, or a shot is coming
+    bind threat = fgs(t, "st") == "move" && fg(t, "mph") < 1.5 && d < 3.8
+    if threat && rand() < 0.08 + lvl * 0.09 {
+        if rand() < 0.65 { fs(u, "ai_g", 0.35 + rand() * 0.3) } else {
+            arn_ai_press(u, "dodge")
+            bind side = sel(rand() < 0.5, 1.5708, 0.0 - 1.5708)
+            fs(u, "ai_mx", sin(toward + side))
+            fs(u, "ai_mz", cos(toward + side))
+            fs(u, "ai_mm", 1.0)
+        }
+        return 0.0
+    }
+    if arn_ai_shot_coming(u) && rand() < lvl * 0.1 {
+        if rand() < 0.5 { fs(u, "ai_g", 0.4) } else { arn_ai_press(u, "jump") }
+        return 0.0
+    }
+    # a stunned foe: cash in
+    bind open = fgs(t, "st") == "stun" || fgs(t, "st") == "dizzy" || fgs(t, "st") == "gbreak"
+    if fg(u, "meter") >= 300.0 && d < 6.0 && (open || rand() < 0.08 * lvl / 4.0) { arn_ai_press(u, "ult")  return 0.0 }
+    if fg(u, "meter") >= 100.0 && d < 4.5 && (open || rand() < 0.05 * lvl / 4.0) { arn_ai_press(u, "super")  return 0.0 }
+    # the ring's edge: back to the middle
+    bind ex = fg(u, "x") + sin(fg(u, "yaw")) * 1.6
+    bind ez = fg(u, "z") + cos(fg(u, "yaw")) * 1.6
+    if arn_floor_at(ex, ez, fg(u, "y")) > 50.0 && fg(u, "ground") > 0.5 {
+        bind back = atan2(0.0 - fg(u, "x"), 0.0 - fg(u, "z"))
+        fs(u, "ai_mx", sin(back))
+        fs(u, "ai_mz", cos(back))
+        fs(u, "ai_mm", 1.0)
+        return 0.0
+    }
+    # off the floor below: jump back on (double jump, then the rising special)
+    if fg(u, "ground") < 0.5 && fg(u, "vy") > 4.0 && arn_floor_at(fg(u, "x"), fg(u, "z"), fg(u, "y")) > 50.0 {
+        bind back = atan2(0.0 - fg(u, "x"), 0.0 - fg(u, "z"))
+        fs(u, "ai_mx", sin(back))
+        fs(u, "ai_mz", cos(back))
+        fs(u, "ai_mm", 1.0)
+        if fg(u, "jumps") > 0.5 { arn_ai_press(u, "jump") } else { arn_ai_press(u, "sp_u") }
+        return 0.0
+    }
+    if ranged && d > 3.5 {
+        # keep the distance and shoot
+        bind mm = sel(d < 6.0, 0.0 - 0.8, sel(d > 11.0, 0.8, 0.0))
+        if rand() < 0.35 {
+            bind side = sel(rand() < 0.5, 1.5708, 0.0 - 1.5708)
+            bind mx = sin(toward + side)
+            bind mz = cos(toward + side)
+            bind mm = 0.8
+        }
+        bind r = rand()
+        if r < 0.25 && fg(u, "cd_n") <= 0.0 { arn_ai_press(u, "sp_n") }
+        else if r < 0.4 && fg(u, "cd_s") <= 0.0 { arn_ai_press(u, "sp_s") }
+        else if r < 0.75 { arn_ai_press(u, sel(cls == "bow", "light", "heavy")) }
+    } else if d > 2.4 {
+        # close in: walk, sometimes a dash strike or a rushing special
+        bind mm = 1.0
+        bind r = rand()
+        if r < 0.08 * lvl / 4.0 && fg(u, "cd_s") <= 0.0 && d < 6.5 { arn_ai_press(u, "sp_s") }
+        else if r < 0.16 && d < 5.0 { arn_ai_press(u, "dodge")  fs(u, "ai_dash", 1.0) }
+        else if r < 0.2 { arn_ai_press(u, "jump") }
+        if fg(u, "ai_dash") > 0.5 && fgs(u, "st") == "dodge" { arn_ai_press(u, "light")  fs(u, "ai_dash", 0.0) }
+    } else {
+        # in reach: a combo string, a launcher, a grab of a guarding foe, the rising special against a jump
+        bind r = rand()
+        bind air = fg(t, "ground") < 0.5 && fg(t, "y") < fg(u, "y") - 1.0
+        if air && r < 0.5 && fg(u, "cd_u") <= 0.0 { arn_ai_press(u, "sp_u") }
+        else if fgs(t, "st") == "guard" && r < 0.4 { arn_ai_press(u, "heavy") }
+        else if r < 0.12 && fg(u, "cd_d") <= 0.0 { arn_ai_press(u, "sp_d") }
+        else if r < 0.2 && fg(u, "cd_n") <= 0.0 { arn_ai_press(u, "sp_n") }
+        else {
+            bind step = fg(u, "ai_combo")
+            if step < arn_chain_len(cls) - 0.5 || rand() > 0.15 * lvl {
+                arn_ai_press(u, "light")
+                fs(u, "ai_combo", step + 1.0)
+            } else {
+                arn_ai_press(u, "heavy")
+                fs(u, "ai_combo", 0.0)
+            }
+            # good CPUs combo faster
+            fs(u, "ai_t", max(0.06, 0.22 - lvl * 0.02))
+        }
+        bind mm = sel(d > 1.2, 0.5, 0.0)
+        if rand() < 0.2 {
+            bind side = sel(rand() < 0.5, 1.5708, 0.0 - 1.5708)
+            bind mx = sin(toward + side)
+            bind mz = cos(toward + side)
+            bind mm = 0.7
+        }
+    }
+    if fgs(u, "st") != "move" && rand() < 0.01 { arn_ai_press(u, "taunt") }
+    fs(u, "ai_mx", mx)
+    fs(u, "ai_mz", mz)
+    fs(u, "ai_mm", mm)
+    return 0.0
+}
+fn arn_ai_shot_coming(u) {
+    bind k = 0.0
+    while k < st_llen("apj") {
+        bind i = st_lget("apj", k)
+        if pg(i, "team") != fg(u, "team") && pgs(i, "kind") == "shot" {
+            bind dx = fg(u, "x") - pg(i, "x")
+            bind dz = fg(u, "z") - pg(i, "z")
+            if dx * dx + dz * dz < 36.0 && dx * pg(i, "vx") + dz * pg(i, "vz") > 0.0 { return true }
+        }
+        bind k = k + 1.0
+    }
+    return false
+}
+
+# ── monsters ─────────────────────────────────────────────────────────────────
+# idle (wander near home) -> chase (aggro) -> tel (wind-up, flashing) -> atk -> cooldown; leash back home
+fn arn_monster_step(u, dt) {
+    if fg(u, "hs") > 0.0 { fs(u, "hs", fg(u, "hs") - dt)  return 0.0 }
+    fs(u, "stt", fg(u, "stt") + dt)
+    fs(u, "animt", fg(u, "animt") + dt)
+    fs(u, "inv", max(0.0, fg(u, "inv") - dt))
+    fs(u, "flash", max(0.0, fg(u, "flash") - dt))
+    arn_effects_step(u, dt)
+    bind s = fgs(u, "st")
+    if s == "dead" {
+        if fg(u, "stt") > 1.2 { fs(u, "on", 0.0) }
+        return 0.0
+    }
+    bind dt = dt * sel(fgs(u, "eff") == "freeze", 0.5, 1.0)
+    if s == "stun" || s == "dizzy" || s == "gbreak" || s == "block" {
+        fs(u, "stun", fg(u, "stun") - dt)
+        arn_physics(u, dt, 4.0)
+        if fg(u, "stun") <= 0.0 { arn_combo_end(u)  fs(u, "down", 0.0)  arn_set_st(u, "idle")  fs(u, "aggro", 1.0) }
+        return 0.0
+    }
+    bind id = fgs(u, "id")
+    bind atk = arn_t("monsters", id, "attack")
+    bind range = arn_tn("monsters", id, "range")
+    bind spd = fg(u, "spd")
+    bind t = arn_nearest_foe(u, sel(fg(u, "aggro") > 0.5, arn_tn("monsters", id, "aggro") * 2.2, arn_tn("monsters", id, "aggro")), 0.0)
+    bind hx = fg(u, "hx")
+    bind hz = fg(u, "hz")
+    bind fromhome = sqrt((fg(u, "x") - hx) * (fg(u, "x") - hx) + (fg(u, "z") - hz) * (fg(u, "z") - hz))
+    if fromhome > arn_tn("monsters", id, "aggro") * 2.8 { bind t = 0.0 - 1.0  fs(u, "aggro", 0.0)  fs(u, "leash", 1.0) }
+    if s == "tel" {
+        # the wind-up: face the target and flash, then strike
+        if t >= 0.0 { arn_turn_to(u, arn_yaw_to(u, fg(t, "x"), fg(t, "z")), 6.0, dt) }
+        fs(u, "vx", fg(u, "vx") * 0.8)
+        fs(u, "vz", fg(u, "vz") * 0.8)
+        arn_physics(u, dt, 10.0)
+        if fg(u, "stt") > sel(atk == "boss", 0.8, 0.55) { arn_monster_attack(u, t) }
+        return 0.0
+    }
+    if s == "atk" {
+        arn_physics(u, dt, sel(fgs(u, "matk") == "charge", 0.0, 8.0))
+        if fgs(u, "matk") == "charge" || fgs(u, "matk") == "bite" { arn_monster_contact(u) }
+        if fg(u, "stt") > fg(u, "matk_t") {
+            arn_set_st(u, "idle")
+            fs(u, "cool", 0.9 + rand() * 1.1)
+        }
+        return 0.0
+    }
+    fs(u, "cool", max(0.0, fg(u, "cool") - dt))
+    bind mx = 0.0
+    bind mz = 0.0
+    bind mm = 0.0
+    if t >= 0.0 {
+        fs(u, "aggro", 1.0)
+        fs(u, "leash", 0.0)
+        bind d = arn_dist(u, t)
+        bind toward = arn_yaw_to(u, fg(t, "x"), fg(t, "z"))
+        arn_turn_to(u, toward, 7.0, dt)
+        if d > range * 0.85 {
+            bind mx = sin(toward)
+            bind mz = cos(toward)
+            bind mm = 1.0
+        } else if fg(u, "cool") <= 0.0 {
+            arn_set_st(u, "tel")
+            fs(u, "tgt", t)
+            arn_sfx_p("growl", 0.6, sel(fg(u, "size") > 3.0, 0.6, 1.0 + rand() * 0.3))
+            return 0.0
+        }
+    } else {
+        # wander, or walk home after a leash
+        fs(u, "wt", fg(u, "wt") - dt)
+        if fg(u, "wt") <= 0.0 {
+            fs(u, "wt", 1.5 + rand() * 2.5)
+            bind a = rand() * 6.283
+            bind r = rand() * 3.0
+            fs(u, "wx", hx + sin(a) * r)
+            fs(u, "wz", hz + cos(a) * r)
+            if rand() < 0.4 { fs(u, "wx", fg(u, "x"))  fs(u, "wz", fg(u, "z")) }
+        }
+        if fg(u, "leash") > 0.5 {
+            fs(u, "wx", hx)
+            fs(u, "wz", hz)
+            fs(u, "hp", min(fg(u, "hpmax"), fg(u, "hp") + fg(u, "hpmax") * dt * 0.3))
+            if fromhome < 1.0 { fs(u, "leash", 0.0) }
+        }
+        bind dx = fg(u, "wx") - fg(u, "x")
+        bind dz = fg(u, "wz") - fg(u, "z")
+        bind dd = sqrt(dx * dx + dz * dz)
+        if dd > 0.3 {
+            bind mx = dx / dd
+            bind mz = dz / dd
+            bind mm = sel(fg(u, "leash") > 0.5, 1.0, 0.4)
+            arn_turn_to(u, atan2(mx, mz), 5.0, dt)
+        }
+    }
+    bind k = min(1.0, dt * 8.0)
+    fs(u, "vx", fg(u, "vx") + (mx * mm * spd - fg(u, "vx")) * k)
+    fs(u, "vz", fg(u, "vz") + (mz * mm * spd - fg(u, "vz")) * k)
+    arn_set_st(u, sel(mm > 0.1, "walk", "idle"))
+    if id == "wisp" { fs(u, "float", 1.0)  fs(u, "y", fg(u, "y") + sin(fg(u, "animt") * 2.0) * dt * 0.5) }
+    arn_physics(u, dt, 0.0)
+    return 0.0
+}
+fn arn_monster_attack(u, t) {
+    bind id = fgs(u, "id")
+    bind atk = arn_t("monsters", id, "attack")
+    bind dmg = 30.0
+    bind fx = sin(fg(u, "yaw"))
+    bind fz = cos(fg(u, "yaw"))
+    bind col = arn_col(arn_t("monsters", id, "col"))
+    arn_set_st(u, "atk")
+    fs(u, "mserial", fg(u, "mserial") + 1.0)
+    if atk == "boss" {
+        # the golem: slam, rock throw, crystal rain, charge - in turn
+        bind phase = fg(u, "boss_i") % 4.0
+        fs(u, "boss_i", fg(u, "boss_i") + 1.0)
+        bind atk = list_get(["slam", "throw", "rain", "charge"], phase)
+        bind dmg = 44.0
+    }
+    fs(u, "matk", atk)
+    fs(u, "matk_t", 0.5)
+    if atk == "bite" {
+        fs(u, "vx", fx * 9.0)
+        fs(u, "vz", fz * 9.0)
+        fs(u, "matk_t", 0.35)
+        arn_sfx_p("bite", 0.8, 1.0)
+    } else if atk == "charge" {
+        fs(u, "vx", fx * 15.0)
+        fs(u, "vz", fz * 15.0)
+        fs(u, "matk_t", 0.6)
+        arn_sfx_p("dash", 0.8, 0.8)
+    } else if atk == "spear" {
+        arn_vol_mon(u, fg(u, "x") + fx * 2.0, fg(u, "z") + fz * 2.0, 0.9, dmg, "blade", 7.0, 2.0)
+        arn_sfx_p("swish_blade", 0.8, 0.8)
+    } else if atk == "slam" {
+        arn_vol_mon(u, fg(u, "x") + fx * 1.6, fg(u, "z") + fz * 1.6, 2.4, dmg * 1.2, "blunt", 9.0, 7.0)
+        arn_ring_fx(fg(u, "x") + fx * 1.6, fg(u, "y"), fg(u, "z") + fz * 1.6, col)
+        arn_puff(fg(u, "x") + fx * 1.6, fg(u, "y"), fg(u, "z") + fz * 1.6, 16.0)
+        arn_sfx_p("quake", 1.0, 0.8)
+        arn_shake(0.5)
+        fs(u, "matk_t", 0.9)
+    } else if atk == "fire" || atk == "throw" {
+        bind m = [fg(u, "x") + fx * 0.6, fg(u, "y") - fg(u, "height") * 0.6, fg(u, "z") + fz * 0.6]
+        bind i = arn_proj_base(u, list_get(m, 0), list_get(m, 1), list_get(m, 2), fx * 11.0, 0.0, fz * 11.0, dmg, col, sel(atk == "throw", "rock", "fire"))
+        ps(i, "life", 1.8)
+        ps(i, "size", sel(atk == "throw", 1.4, 0.7))
+        ps(i, "eff", sel(id == "wisp", "curse", sel(atk == "fire", "burn", "")))
+        ps(i, "tgt", t)
+        ps(i, "hom", 1.0)
+        ps(i, "cls", "magic")
+        arn_sfx_p("cast", 0.7, 0.8)
+    } else if atk == "rain" {
+        bind k = 0.0
+        while k < 7.0 {
+            bind tx = fg(u, "x")
+            bind tz = fg(u, "z")
+            if t >= 0.0 { bind tx = fg(t, "x")  bind tz = fg(t, "z") }
+            bind fy = arn_floor_at(tx, tz, fg(u, "y") - 2.0)
+            bind i = arn_proj_base(u, tx + (rand() - 0.5) * 6.0, sel(fy > 50.0, 0.0, fy) - 12.0, tz + (rand() - 0.5) * 6.0, 0.0, 20.0, 0.0, dmg * 0.6, col, "shard")
+            ps(i, "t", 0.0 - k * 0.12)
+            ps(i, "kind", "rain")
+            ps(i, "floor", sel(fy > 50.0, 0.0, fy))
+            ps(i, "life", 1.6)
+            ps(i, "size", 0.7)
+            ps(i, "lift", 5.0)
+            bind k = k + 1.0
+        }
+        arn_sfx_p("cast", 0.9, 0.6)
+        fs(u, "matk_t", 1.0)
+    }
+}
+# a contact attack while it lunges
+fn arn_monster_contact(u) {
+    bind n = arn_unit_n()
+    bind v = 0.0
+    while v < n {
+        if arn_alive(v) && fg(v, "team") != fg(u, "team") && st_get(arn_hit_key(u, v), 0.0) < fg(u, "mserial") && arn_dist(u, v) < fg(u, "rad") + fg(v, "rad") + 0.5 {
+            st_set(arn_hit_key(u, v), fg(u, "mserial"))
+            arn_hit(u, v, sel(fgs(u, "matk") == "charge", 38.0, 30.0), 8.0, 4.0, sel(fgs(u, "id") == "thornwolf", "bleed", ""), sel(fgs(u, "id") == "thornwolf", "blade", "blunt"), fg(v, "x"), fg(v, "y") - 1.2, fg(v, "z"))
+        }
+        bind v = v + 1.0
+    }
+}
+fn arn_vol_mon(u, x, z, r, dmg, cls, kb, lift) {
+    bind n = arn_unit_n()
+    bind v = 0.0
+    while v < n {
+        if arn_alive(v) && fg(v, "team") != fg(u, "team") {
+            bind dx = fg(v, "x") - x
+            bind dz = fg(v, "z") - z
+            if dx * dx + dz * dz < (r + fg(v, "rad")) * (r + fg(v, "rad")) { arn_hit(u, v, dmg, kb, lift, "", cls, fg(v, "x"), fg(v, "y") - 1.2, fg(v, "z")) }
+        }
+        bind v = v + 1.0
+    }
+}

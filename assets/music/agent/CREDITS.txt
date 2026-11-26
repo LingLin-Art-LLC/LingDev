@@ -1,0 +1,18 @@
+Ling Agent demo music
+=====================
+Every track is CC0 1.0 (public domain dedication), from OpenGameArt.org.
+Credit is not required, but here it is. The files were converted to mono 22.05 kHz WAV for LingDev.
+
+spy_running_theme.wav        "Spy running theme" by sauer2
+                             https://opengameart.org/content/spy-running-theme
+the_quiet_spy.wav            "8-bit - The Quiet Spy" by HydroGene
+                             https://opengameart.org/content/8-bit-the-quiet-spy
+covert_action.wav            "Covert Action" by congusbongus
+                             https://opengameart.org/content/covert-action
+sneaking_into_the_robot_factory.wav, hacking_the_computer.wav, dodging_lights.wav
+                             "Sneaky Music Pack" by Umplix
+                             https://opengameart.org/content/sneaky-music-pack
+infiltration.wav             "Infiltration" by Adiutorium
+                             https://opengameart.org/content/infiltration
+
+License: https://creativecommons.org/publicdomain/zero/1.0/

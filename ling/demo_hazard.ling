@@ -1,0 +1,47 @@
+# demo_hazard.ling - builds "Ling Hazard", the music-driven Asteroids shooter demo that ships with
+# LingDev (rt_hazard.ling, `hazard` mode). The whole game runs in one scene; the songs are the Dance
+# Ling remixes, whose charts (beat grid, energy, kick / snare / hat transients) drive the action.
+
+fn hzd_root() { return p_join(st_get("app_root", "."), "projects/LingHazard") }
+
+fn demo_hazard_open() {
+    if file_exists(p_join(hzd_root(), "lingdev.toml")) { return project_open_path(p_join(hzd_root(), "lingdev.toml")) }
+    return demo_hazard_build()
+}
+
+fn demo_hazard_build() {
+    bind dir = p_join(st_get("app_root", "."), "projects")
+    plat_mkdir(dir)
+    if !proj_create(dir, "LingHazard", 0.0, 1280.0, 720.0) { return false }
+    plat_delete(p_join(proj_root(), "scenes/level.lscene"))
+    proj_remove_scene("scenes/level.lscene")
+    st_set("proj_title", "Ling Hazard")
+    st_set("proj_author", "LingDev demo")
+    bind app = st_get("app_root", ".")
+    plat_mkdir(p_join(proj_root(), "assets"))
+    bkd_copy_dir(p_join(app, "assets/sfx/hazard"), p_join(proj_root(), "assets/sfx"), ["wav"])
+    bkd_copy_dir(p_join(app, "assets/music/dance"), p_join(proj_root(), "assets/music"), ["wav", "txt"])
+    dzd_copy_charts(p_join(app, "assets/charts"), p_join(proj_root(), "assets/charts"))
+    plat_mkdir(p_join(proj_root(), "assets/fonts"))
+    if !file_exists(p_join(proj_root(), "assets/fonts/Daemon.otf")) { plat_copy(p_join(app, "assets/fonts/Daemon.otf"), p_join(proj_root(), "assets/fonts/Daemon.otf")) }
+    sc_new("Ling Hazard", "3d")
+    st_lclear("undo")
+    st_lclear("redo")
+    sel_clear()
+    sc_set("bg", c_rgb(2.0, 0.0, 8.0))
+    sc_set("amb", 0.3)
+    sc_set("floor", 0.0)
+    sc_set("ex", "mode=hazard;blur=0.45")
+    bind cam = nd_add("camera", "Camera", 0.0)
+    nd_set(cam, "pz", 0.0 - 59.0)
+    st_set("ed_tx", 0.0)  st_set("ed_ty", 0.0)  st_set("ed_tz", 0.0)
+    st_set("ed_yaw", 0.0)  st_set("ed_pitch", 0.0)  st_set("ed_dist", 60.0)
+    save_scene(p_join(proj_root(), "scenes/hazard.lscene"))
+    st_set("proj_start", "scenes/hazard.lscene")
+    proj_save()
+    gen_write_all()
+    assets_mark_stale()
+    open_scene(p_join(proj_root(), "scenes/hazard.lscene"))
+    status("Built Ling Hazard. F5 plays from the title.")
+    return true
+}

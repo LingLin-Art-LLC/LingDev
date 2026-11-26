@@ -1,0 +1,3 @@
+lingdev-scene|v=1
+scene|name=Soul Symphony Battle Edition|kind=3d|bg=1316382|fps=30|len=10|cw=1280|ch=720|amb=0.52|camx=211|camy=-4|camz=211|camyaw=0|campitch=0.3|camzd=40|hud=|next=|music=|grav=9|floor=0|ex=mode%3Dbattle;shade%3D1;rim%3D0.08|nextid=2
+node|id=1|kind=camera|name=Camera|par=0|px=211|py=-8|pz=200|rx=0.25|ry=0|rz=0|sx=1|sy=1|sz=1|col=3910379|src=|vis=1|lock=0|tag=|scr=|a=2|b=0|c=0|d=8|txt=|ex=|w=160|h=40|anc=tl

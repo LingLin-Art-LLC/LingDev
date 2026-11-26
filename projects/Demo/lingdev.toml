@@ -1,0 +1,15 @@
+# LingDev project
+name=Demo
+title=Demo
+version=0.1.0
+author=
+start=scenes/level.lscene
+window=1280x720
+fps=60
+icon=
+source_root=
+assets=assets
+scripts=scripts
+scene=scenes/level.lscene
+scene=scenes/hud.lscene
+scene=projects/Demo/scenes/_rt_test.lscene

@@ -1,0 +1,14 @@
+screenshots/
+lingdev.log
+settings.txt
+cache/
+projects/*/dist/
+projects/*/.autosave/
+projects/*/screenshots/
+projects/*/build_*.bat
+projects/*/build_*.sh
+projects/*/.ling-build/
+projects/*/cache/
+ling/_probe*.ling
+.ling-build/
+dist/

@@ -1,0 +1,843 @@
+# rt_rpg.ling - "rpg" mode (LingRPG, "The Tuning of Heaven"): a party RPG on small 3-D dioramas with
+# paper-cut sprite characters (sheets animated in LingAnime from LingDiffusion art).
+#
+# A scene with `mode=rpg` is a field map. Scene ex keys:
+#   area=Lingyin Village   bgm=village   dlg=village (dialogue/village.ldlg)   backdrop=assets/images/bg/x.png
+#   camdist=14 campitch=0.8   onenter=node (a dialogue node played once)   movie=intro then=goto:...
+# Node tags (ex keys in brackets):
+#   player / spawn    where the party starts (spawn: its name is the spawn id doors point at)
+#   npc   [sprite talk walk face]       talk = a dialogue node (or file.node)
+#   sign  [talk]                         a readable thing, no sprite
+#   foe   [sprite troop wander]          touch it to fight; beaten foes stay beaten
+#   chest [item n gold]                  opened once
+#   shrine                               rest, save, retune
+#   door  [to at need msg]               walk in: go to scene `to`, spawn `at`; `need` = condition
+#   event [talk once]                    walk in: play a dialogue node (once unless once=0)
+#   hum   [note reveal msg]              listening (hold L) for its note near it sets flag `reveal`
+#   hollow [note gate open]              a wind hollow, open / closed by hand
+#   gate  [chord flag]                   opens (sets flag) when its hollows' open notes are the chord
+#   spirit [sprite talk]                 a big floating spirit (talk usually leads to trial:...)
+#   solid (or an untagged box)           blocks the way; floor / deco never do
+# Any node: hideif=<cond> / showif=<cond> (see rpg_cond) hides it by story state.
+
+# ── input ────────────────────────────────────────────────────────────────────
+fn rpg_pad(n) {
+    if !plat_gamepad_connected() { return false }
+    return plat_pad_pressed(n)
+}
+fn rpg_ok() { return st_get("rpg_auto_fire", 0.0) > 0.5 || key_pressed("space") || key_pressed("enter") || key_pressed("return") || key_pressed("z") || key_pressed("e") || rpg_pad("a") }
+fn rpg_back() { return key_pressed("x") || key_pressed("backspace") || key_pressed("q") || rpg_pad("b") }
+fn rpg_menu_key() { return key_pressed("tab") || key_pressed("m") || rpg_pad("start") }
+fn rpg_listen_held() { return st_get("rpg_auto_listen", 0.0) > 0.5 || key_down("l") || key_down("lshift") || (plat_gamepad_connected() && plat_pad_down("x")) }
+fn rpg_dir_pressed(d) {
+    bind k = false
+    if d == "up" { bind k = key_pressed("up") || key_pressed("w") }
+    if d == "down" { bind k = key_pressed("down") || key_pressed("s") }
+    if d == "left" { bind k = key_pressed("left") || key_pressed("a") }
+    if d == "right" { bind k = key_pressed("right") || key_pressed("d") }
+    if k { return true }
+    if !plat_gamepad_connected() { return false }
+    # stick edges, read once a frame
+    bind f = st_get("game_frames", 0.0) + st_get("game_t", 0.0)
+    if st_get("rpg_stick_f", 0.0 - 1.0) != f {
+        st_set("rpg_stick_f", f)
+        bind lx = plat_gamepad_lx()
+        bind ly = plat_gamepad_ly()
+        bind was = st_get("rpg_stick_dir", "")
+        bind now = ""
+        if ly < 0.0 - 0.6 { bind now = "up" }
+        if ly > 0.6 { bind now = "down" }
+        if lx < 0.0 - 0.6 { bind now = "left" }
+        if lx > 0.6 { bind now = "right" }
+        st_set("rpg_stick_edge", sel(now != was, now, ""))
+        st_set("rpg_stick_dir", now)
+    }
+    return st_get("rpg_stick_edge", "") == d
+}
+
+# ── enter / leave ────────────────────────────────────────────────────────────
+fn rpg_lists() { return ["rs_x", "rs_z", "rs_hx", "rs_hz", "ri_n", "rfo_n", "rfo_x", "rfo_z", "rfo_x0", "rfo_z0", "rfo_t", "rfo_face", "rnp_n", "rnp_x", "rnp_z", "rnp_x0", "rnp_z0", "rnp_t", "rnp_face", "rnp_tx", "rnp_tz", "rtr_x", "rtr_z"] }
+fn rpg_enter() {
+    bind keys = rpg_lists()
+    bind i = 0.0
+    while i < len(keys) {
+        st_lclear(list_get(keys, i))
+        bind i = i + 1.0
+    }
+    st_set("rpg_on", 1.0)
+    rpg_tbl_load_all()
+    if st_get("rpg_started", 0.0) < 0.5 { rpg_new_game() }
+    st_set("rd_on", 0.0)
+    st_set("rb_on", 0.0)
+    st_set("rm_on", 0.0)
+    st_set("rtr_on", 0.0)
+    st_set("rpg_overlay", "")
+    st_set("rpg_defer", [])
+    st_set("rpg_fade", 1.0)
+    st_set("rpg_fade_to", "")
+    st_set("rpg_grace", 0.6)
+    st_set("rpg_listen", 0.0)
+    st_set("rpg_scene_name", sc_get("name", ""))
+    st_set("rpg_dlg_file", sc_ex("dlg", ""))
+    st_set("rpg_area", sc_ex("area", sc_get("name", "")))
+    st_set("rpg_area_t", 0.0)
+    st_set("rpg_backdrop", rpg_image(sc_ex("backdrop", "")))
+    if sc_ex("backdrop", "") == "" { st_set("rpg_backdrop", 0.0 - 1.0) }
+    # a movie scene
+    bind mv = sc_ex("movie", "")
+    if mv != "" {
+        rpg_movie_start(mv, sc_ex("then", ""))
+        bind bgm = sc_ex("bgm", "")
+        if bgm != "" { rpg_music(bgm) }
+        return 0.0
+    }
+    st_set("rmv_on", 0.0)
+    rpg_field_refresh()
+    # spawn
+    bind want = st_get("rpg_spawn", "")
+    st_set("rpg_spawn", "")
+    bind sx = 0.0
+    bind sz = 0.0
+    bind found = false
+    bind n = nd_count()
+    bind i = 0.0
+    while i < n {
+        bind tag = nd_get(i, "tag")
+        if tag == "player" && !found && want != "@load" {
+            bind sx = nd_get(i, "px")
+            bind sz = nd_get(i, "pz")
+            if want == "" { bind found = true }
+        }
+        if tag == "spawn" && want != "" && (nd_get(i, "name") == want || nd_ex(i, "id", "") == want) {
+            bind sx = nd_get(i, "px")
+            bind sz = nd_get(i, "pz")
+            bind found = true
+        }
+        bind i = i + 1.0
+    }
+    if want == "@load" {
+        bind sx = st_get("rpg_load_x", 0.0)
+        bind sz = st_get("rpg_load_z", 0.0)
+    }
+    st_set("rpg_px", sx)
+    st_set("rpg_pz", sz)
+    st_set("rpg_face", 1.0)
+    st_set("rpg_face_vis", 1.0)
+    st_set("rpg_moving", 0.0)
+    st_set("rpg_anim_t", 0.0)
+    # the followers start in a row beside the lead (oldest crumb first)
+    bind k = 0.0
+    while k < 24.0 {
+        st_lpush("rtr_x", sx - (23.0 - k) * 0.17)
+        st_lpush("rtr_z", sz + (23.0 - k) * 0.03)
+        bind k = k + 1.0
+    }
+    rpg_collect()
+    st_set("rpg_cam_x", sx)
+    st_set("rpg_cam_z", sz)
+    rpg_camera(0.0)
+    bind bgm = sc_ex("bgm", "")
+    if bgm != "" { rpg_music(bgm) }
+    # a first-visit scene
+    bind on = sc_ex("onenter", "")
+    if on != "" && rpg_flag("seen." + st_get("rpg_scene_name", "")) < 0.5 {
+        rpg_flag_set("seen." + st_get("rpg_scene_name", ""), 1.0)
+        st_set("rpg_onenter", on)
+    } else { st_set("rpg_onenter", "") }
+    # testing from the command line: --rpg "battle:tomb_a" runs actions once, after the first scene loads
+    bind args = plat_args()
+    bind ai = l_index(args, "--rpg")
+    if ai >= 0.0 && ai + 1.0 < len(args) && st_get("rpg_test_done", 0.0) < 0.5 {
+        st_set("rpg_test_done", 1.0)
+        st_set("rpg_onenter", "")
+        rpg_do(list_get(args, ai + 1.0))
+    }
+    return 0.0
+}
+fn rpg_exit() {
+    if st_get("rpg_on", 0.0) < 0.5 { return 0.0 }
+    st_set("rpg_on", 0.0)
+    st_set("rd_on", 0.0)
+    st_set("rb_on", 0.0)
+    st_set("rmv_on", 0.0)
+    dlg_vo_stop()
+    return 0.0
+}
+# hide / show nodes by story state (hideif= / showif= / beaten foes / opened chests)
+fn rpg_field_refresh() {
+    bind n = nd_count()
+    bind sc = st_get("rpg_scene_name", sc_get("name", ""))
+    bind i = 0.0
+    while i < n {
+        bind v = 1.0
+        bind hi = nd_ex(i, "hideif", "")
+        bind sh = nd_ex(i, "showif", "")
+        if hi != "" && rpg_cond(hi) { bind v = 0.0 }
+        if sh != "" && !rpg_cond(sh) { bind v = 0.0 }
+        bind tag = nd_get(i, "tag")
+        if tag == "foe" && rpg_flag("foe." + sc + "." + nd_get(i, "name")) > 0.5 { bind v = 0.0 }
+        if hi != "" || sh != "" || tag == "foe" { nd_set(i, "vis", v) }
+        if tag == "chest" && rpg_flag("chest." + sc + "." + nd_get(i, "name")) > 0.5 { nd_set(i, "col", c_rgb(96.0, 70.0, 52.0)) }
+        if tag == "hollow" { nd_set(i, "col", sel(rpg_hollow_open(i), c_rgb(150.0, 210.0, 150.0), c_rgb(70.0, 82.0, 60.0))) }
+        bind i = i + 1.0
+    }
+    st_set("rpg_flags_dirty", 0.0)
+    return 0.0
+}
+# per-scene lists: solids for collision, interactables, wandering npcs and foes
+fn rpg_collect() {
+    bind n = nd_count()
+    bind i = 0.0
+    while i < n {
+        bind k = nd_get(i, "kind")
+        bind tag = nd_get(i, "tag")
+        if (k == "box" || k == "cylinder") && (tag == "" || tag == "solid" || tag == "wall" || tag == "chest" || tag == "gate" || tag == "shrine" || tag == "hollow") {
+            st_lpush("rs_x", i)
+        }
+        if tag == "npc" || tag == "sign" || tag == "chest" || tag == "shrine" || tag == "hollow" || tag == "spirit" || tag == "door" || tag == "event" || tag == "hum" || tag == "gate" { st_lpush("ri_n", i) }
+        if tag == "npc" {
+            st_lpush("rnp_n", i)
+            st_lpush("rnp_x", nd_get(i, "px"))
+            st_lpush("rnp_z", nd_get(i, "pz"))
+            st_lpush("rnp_x0", nd_get(i, "px"))
+            st_lpush("rnp_z0", nd_get(i, "pz"))
+            st_lpush("rnp_t", rand() * 3.0)
+            st_lpush("rnp_face", to_number(nd_ex(i, "face", "1")))
+            st_lpush("rnp_tx", nd_get(i, "px"))
+            st_lpush("rnp_tz", nd_get(i, "pz"))
+        }
+        if tag == "foe" {
+            st_lpush("rfo_n", i)
+            st_lpush("rfo_x", nd_get(i, "px"))
+            st_lpush("rfo_z", nd_get(i, "pz"))
+            st_lpush("rfo_x0", nd_get(i, "px"))
+            st_lpush("rfo_z0", nd_get(i, "pz"))
+            st_lpush("rfo_t", rand() * 6.0)
+            st_lpush("rfo_face", 1.0)
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+
+# ── actions (dialogue `!` lines, troop wins, trial rewards, HUD buttons via rpg:) ─
+fn rpg_deferred_kind(k) { return l_has(["battle", "trial", "shop", "shrine", "goto", "title", "movie", "credits"], k) }
+fn rpg_do(acts) {
+    if acts == "" { return 0.0 }
+    bind parts = str_split(acts, ";")
+    bind i = 0.0
+    while i < len(parts) {
+        bind a = str_trim(list_get(parts, i))
+        if a != "" { rpg_do1(a) }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn rpg_do1(a) {
+    bind kind = a
+    bind arg = ""
+    bind ci = str_find(a, ":")
+    if ci >= 0.0 {
+        bind kind = str_trim(str_slice(a, 0.0, ci))
+        bind arg = str_trim(str_slice(a, ci + 1.0, str_len(a) - ci - 1.0))
+    }
+    if rpg_deferred_kind(kind) && (dlg_on() || bat_on()) {
+        st_set("rpg_defer", list_push(st_get("rpg_defer", []), a))
+        return 0.0
+    }
+    bind key = arg
+    bind val = 1.0
+    bind eq = str_find(arg, "=")
+    if eq > 0.0 {
+        bind key = str_trim(str_slice(arg, 0.0, eq))
+        bind val = to_number(str_trim(str_slice(arg, eq + 1.0, str_len(arg) - eq - 1.0)))
+    }
+    if kind == "set" { rpg_flag_set(key, val)  rpg_field_refresh() }
+    else if kind == "add" { rpg_flag_set(key, rpg_flag(key) + val) }
+    else if kind == "give" {
+        rpg_inv_add(key, val)
+        rpg_sfx("item")
+        rpg_toast("Received " + rpg_t("items", key, "name") + sel(val > 1.0, " x" + num_str(val), ""))
+    }
+    else if kind == "take" { rpg_inv_add(key, 0.0 - val) }
+    else if kind == "gold" {
+        rpg_gold_add(to_number(arg))
+        if to_number(arg) > 0.0 { rpg_toast("Received " + arg + " gold") }
+    }
+    else if kind == "join" {
+        if rpg_join(arg) > 0.5 { rpg_sfx("levelup")  rpg_toast(rpg_t("party", arg, "name") + " joined the party") }
+    }
+    else if kind == "leave" { rpg_party_leave(arg) }
+    else if kind == "teach" {
+        bind note = ""
+        bind who = key
+        if eq > 0.0 { bind note = str_trim(str_slice(arg, eq + 1.0, str_len(arg) - eq - 1.0)) }
+        bind p = rpg_party()
+        bind j = 0.0
+        while j < len(p) {
+            if who == "all" || who == list_get(p, j) { rpg_teach(list_get(p, j), note) }
+            bind j = j + 1.0
+        }
+        rpg_sfx("harmony")
+        rpg_toast("Learned the note " + rpg_note_name(note) + " (" + rpg_note_phase(note) + ")")
+    }
+    else if kind == "heal" { rpg_heal_all()  rpg_sfx("heal") }
+    else if kind == "xp" { rpg_gain_xp(to_number(arg)) }
+    else if kind == "talk" { dlg_start(arg) }
+    else if kind == "battle" {
+        st_set("rb_foe_flag", "")
+        bat_start(arg)
+    }
+    else if kind == "trial" { rpg_trial_start(arg) }
+    else if kind == "shop" { rpg_shop_open(arg) }
+    else if kind == "shrine" { rpg_shrine_open() }
+    else if kind == "goto" { rpg_goto(arg) }
+    else if kind == "title" { rpg_to_title() }
+    else if kind == "music" { rpg_music(arg) }
+    else if kind == "song" { rpg_music_once(arg) }
+    else if kind == "sfx" { rpg_sfx(arg) }
+    else if kind == "toast" { rpg_toast(arg) }
+    else if kind == "auto" { st_set("rpg_auto", 1.0) }
+    else if kind == "save" {
+        if rpg_save(to_number(arg)) { plat_write(p_join(rpg_save_dir(), "last.txt"), arg)  rpg_toast("Saved in slot " + arg) }
+    }
+    else if kind == "load" { rpg_load(to_number(arg)) }
+    else if kind == "use" { rpg_use_node(nd_find_by_name(arg)) }
+    else if kind == "listen" { st_set("rpg_auto_listen", 1.0) }
+    else if kind == "warp" {
+        bind xz = nums_parse(arg)
+        if len(xz) >= 2.0 { st_set("rpg_px", list_get(xz, 0))  st_set("rpg_pz", list_get(xz, 1)) }
+    }
+    else if kind == "menu" { rpg_menu_open()  st_set("rm_tab", to_number(sel(arg == "", "0", arg))) }
+    else if kind == "lead" {
+        bind k = l_index(rpg_party(), arg)
+        if k >= 0.0 { st_set("rp_lead", k) }
+    }
+    else { game_action(a, 0.0 - 1.0) }
+    return 0.0
+}
+fn rpg_run_deferred() {
+    bind d = st_get("rpg_defer", [])
+    st_set("rpg_defer", [])
+    bind i = 0.0
+    while i < len(d) {
+        rpg_do1(list_get(d, i))
+        bind i = i + 1.0
+    }
+}
+# "scenes/x.lscene@spawn" with a fade
+fn rpg_goto(arg) {
+    bind at = str_find(arg, "@")
+    bind path = arg
+    bind sp = ""
+    if at > 0.0 {
+        bind path = str_slice(arg, 0.0, at)
+        bind sp = str_slice(arg, at + 1.0, str_len(arg) - at - 1.0)
+    }
+    st_set("rpg_fade_to", path)
+    st_set("rpg_fade_spawn", sp)
+    st_set("rpg_fade_out", 0.0)
+    rpg_sfx("door")
+}
+fn rpg_to_title() {
+    st_set("rpg_started", 0.0)
+    rpg_music("none")
+    rpg_exit()
+    game_goto("scenes/title.lscene")
+}
+# HUD buttons: rpg:new  rpg:continue  rpg:load1..3
+fn rpg_action(arg) {
+    rpg_tbl_load_all()
+    if arg == "new" {
+        rpg_new_game()
+        game_goto("scenes/intro.lscene")
+    } else if arg == "continue" {
+        bind last = to_number(str_trim(plat_read(p_join(rpg_save_dir(), "last.txt"))))
+        if last < 1.0 { bind last = 1.0 }
+        if !rpg_load(last) {
+            if !rpg_load(1.0) && !rpg_load(2.0) && !rpg_load(3.0) { game_say("", "No saved journey yet - choose New Game", 3.0) }
+        }
+    } else if str_starts_with(arg, "load") {
+        if !rpg_load(to_number(str_slice(arg, 4.0, str_len(arg) - 4.0))) { game_say("", "That slot is empty", 2.5) }
+    }
+    return 0.0
+}
+fn rpg_toast(txt) {
+    st_set("rpg_toast", txt)
+    st_set("rpg_toast_t", 0.0)
+}
+
+# ── per frame ────────────────────────────────────────────────────────────────
+fn rpg_update(dt) {
+    # test driver (--rpg "auto"): confirm every 0.35 s, so battles, dialogue and trials play themselves
+    st_set("rpg_auto_fire", 0.0)
+    if st_get("rpg_auto", 0.0) > 0.5 {
+        st_set("rpg_auto_t", st_get("rpg_auto_t", 0.0) + dt)
+        if st_get("rpg_auto_t", 0.0) > 0.35 { st_set("rpg_auto_t", 0.0)  st_set("rpg_auto_fire", 1.0) }
+    }
+    rpg_music_tick()
+    st_set("rpg_play_t", st_get("rpg_play_t", 0.0) + dt)
+    st_set("rpg_toast_t", st_get("rpg_toast_t", 0.0) + dt)
+    st_set("rpg_area_t", st_get("rpg_area_t", 0.0) + dt)
+    st_set("rpg_anim_t", st_get("rpg_anim_t", 0.0) + dt)
+    if st_get("rpg_flags_dirty", 0.0) > 0.5 { rpg_field_refresh() }
+    if st_get("rmv_on", 0.0) > 0.5 {
+        st_set("rpg_fade", max(0.0, st_get("rpg_fade", 0.0) - dt * 2.5))
+        rpg_movie_update(dt)
+        return 0.0
+    }
+    # fades between scenes
+    if st_get("rpg_fade_to", "") != "" {
+        st_set("rpg_fade", min(1.0, st_get("rpg_fade", 0.0) + dt * 3.0))
+        if st_get("rpg_fade", 0.0) >= 1.0 {
+            bind to = st_get("rpg_fade_to", "")
+            st_set("rpg_fade_to", "")
+            st_set("rpg_spawn", st_get("rpg_fade_spawn", ""))
+            game_goto(to)
+        }
+        return 0.0
+    }
+    st_set("rpg_fade", max(0.0, st_get("rpg_fade", 0.0) - dt * 2.5))
+    if bat_on() { bat_update(dt)  return 0.0 }
+    if st_get("rtr_on", 0.0) > 0.5 { rpg_trial_update(dt)  return 0.0 }
+    rpg_npcs_step(dt)
+    rpg_camera(dt)
+    if dlg_on() { dlg_update(dt)  return 0.0 }
+    if st_get("rpg_overlay", "") != "" { rpg_overlay_update(dt)  return 0.0 }
+    if st_get("rpg_onenter", "") != "" && st_get("rpg_fade", 0.0) < 0.4 {
+        bind on = st_get("rpg_onenter", "")
+        st_set("rpg_onenter", "")
+        dlg_start(on)
+        return 0.0
+    }
+    if rpg_menu_key() { rpg_menu_open()  return 0.0 }
+    st_set("rpg_grace", max(0.0, st_get("rpg_grace", 0.0) - dt))
+    rpg_player_step(dt)
+    rpg_foes_step(dt)
+    rpg_listen_step(dt)
+    rpg_touch_step()
+    if key_pressed("r") || rpg_pad("y") {
+        bind p = rpg_party()
+        if len(p) > 1.0 {
+            st_set("rp_lead", (st_get("rp_lead", 0.0) + 1.0) % len(p))
+            rpg_qin(rpg_lead_note())
+            rpg_toast(rpg_t("party", rpg_lead(), "name") + " leads - listening in " + rpg_note_name(rpg_lead_note()))
+        }
+    }
+    if rpg_ok() { rpg_interact() }
+    return 0.0
+}
+
+fn rpg_axis() {
+    bind ax = 0.0
+    bind ay = 0.0
+    if key_down("a") || key_down("left") { bind ax = ax - 1.0 }
+    if key_down("d") || key_down("right") { bind ax = ax + 1.0 }
+    if key_down("w") || key_down("up") { bind ay = ay + 1.0 }
+    if key_down("s") || key_down("down") { bind ay = ay - 1.0 }
+    if plat_gamepad_connected() {
+        bind lx = plat_gamepad_lx()
+        bind ly = plat_gamepad_ly()
+        if abs(lx) > 0.2 { bind ax = lx }
+        if abs(ly) > 0.2 { bind ay = 0.0 - ly }
+    }
+    return [ax, ay]
+}
+fn rpg_player_step(dt) {
+    bind ax = rpg_axis()
+    bind mx = list_get(ax, 0)
+    bind my = list_get(ax, 1)
+    # camera-relative on the ground plane (+z is forward for yaw 0)
+    bind yaw = cam_yaw()
+    bind dx = cos(yaw) * mx + sin(yaw) * my
+    bind dz = 0.0 - sin(yaw) * mx + cos(yaw) * my
+    bind l = sqrt(dx * dx + dz * dz)
+    if l > 1.0 { bind dx = dx / l  bind dz = dz / l }
+    bind speed = 4.6
+    if st_get("rpg_listen", 0.0) > 0.5 { bind speed = 2.2 }
+    bind x = st_get("rpg_px", 0.0)
+    bind z = st_get("rpg_pz", 0.0)
+    bind moving = l > 0.1
+    if moving {
+        bind nx = x + dx * speed * dt
+        bind nz = z + dz * speed * dt
+        bind res = rpg_collide(nx, nz, 0.38)
+        bind x = list_get(res, 0)
+        bind z = list_get(res, 1)
+        if abs(mx) > 0.15 { st_set("rpg_face", sel(mx > 0.0, 1.0, 0.0 - 1.0)) }
+        # breadcrumbs for the followers
+        # newest crumb at the end of the list
+        bind lx = st_lget("rtr_x", st_llen("rtr_x") - 1.0)
+        bind lz = st_lget("rtr_z", st_llen("rtr_z") - 1.0)
+        if (x - lx) * (x - lx) + (z - lz) * (z - lz) > 0.09 {
+            st_lpush("rtr_x", x)
+            st_lpush("rtr_z", z)
+            if st_llen("rtr_x") > 40.0 { st_ldel("rtr_x", 0.0)  st_ldel("rtr_z", 0.0) }
+        }
+        st_set("rpg_step_t", st_get("rpg_step_t", 0.0) + dt)
+        if st_get("rpg_step_t", 0.0) > 0.32 { st_set("rpg_step_t", 0.0)  rpg_sfx_p("step", 0.35, 0.9 + rand() * 0.2) }
+    }
+    if moving != (st_get("rpg_moving", 0.0) > 0.5) { st_set("rpg_anim_t", 0.0) }
+    st_set("rpg_moving", bool_num(moving))
+    st_set("rpg_px", x)
+    st_set("rpg_pz", z)
+    # paper flip toward the facing side
+    bind fv = st_get("rpg_face_vis", 1.0)
+    bind ft = st_get("rpg_face", 1.0)
+    st_set("rpg_face_vis", fv + (ft - fv) * min(1.0, dt * 12.0))
+    return 0.0
+}
+# circle (r) against the solid boxes on the ground plane; returns [x, z]
+fn rpg_collide(x, z, r) {
+    bind nx = x
+    bind nz = z
+    bind i = 0.0
+    while i < st_llen("rs_x") {
+        bind n = st_lget("rs_x", i)
+        if nd_get(n, "vis") > 0.5 {
+            bind bx = nd_get(n, "px")
+            bind bz = nd_get(n, "pz")
+            bind hx = nd_get(n, "sx")
+            bind hz = nd_get(n, "sz")
+            if nd_get(n, "kind") == "cylinder" { bind hz = hx }
+            bind cx = clampf(nx, bx - hx, bx + hx)
+            bind cz = clampf(nz, bz - hz, bz + hz)
+            bind ddx = nx - cx
+            bind ddz = nz - cz
+            bind d2 = ddx * ddx + ddz * ddz
+            if d2 < r * r {
+                if d2 > 0.000001 {
+                    bind d = sqrt(d2)
+                    bind nx = cx + ddx / d * r
+                    bind nz = cz + ddz / d * r
+                } else {
+                    # centre inside the box: out along the shallower side
+                    bind ox = sel(nx > bx, bx + hx - nx, nx - (bx - hx))
+                    bind oz = sel(nz > bz, bz + hz - nz, nz - (bz - hz))
+                    if ox < oz { bind nx = sel(nx > bx, bx + hx + r, bx - hx - r) } else { bind nz = sel(nz > bz, bz + hz + r, bz - hz - r) }
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    return [nx, nz]
+}
+fn rpg_npcs_step(dt) {
+    bind i = 0.0
+    while i < st_llen("rnp_n") {
+        bind n = st_lget("rnp_n", i)
+        bind walk = to_number(nd_ex(n, "walk", "0"))
+        if walk > 0.0 && !dlg_on() {
+            bind t = st_lget("rnp_t", i) - dt
+            if t < 0.0 {
+                bind t = 2.0 + rand() * 3.0
+                st_lset("rnp_tx", i, st_lget("rnp_x0", i) + (rand() - 0.5) * 2.0 * walk)
+                st_lset("rnp_tz", i, st_lget("rnp_z0", i) + (rand() - 0.5) * 2.0 * walk)
+            }
+            st_lset("rnp_t", i, t)
+            bind x = st_lget("rnp_x", i)
+            bind z = st_lget("rnp_z", i)
+            bind dx = st_lget("rnp_tx", i) - x
+            bind dz = st_lget("rnp_tz", i) - z
+            bind d = sqrt(dx * dx + dz * dz)
+            if d > 0.1 {
+                bind sp = min(d, 1.3 * dt)
+                st_lset("rnp_x", i, x + dx / d * sp)
+                st_lset("rnp_z", i, z + dz / d * sp)
+                if abs(dx) > 0.05 { st_lset("rnp_face", i, sel(dx > 0.0, 1.0, 0.0 - 1.0)) }
+            }
+            nd_set(n, "px", st_lget("rnp_x", i))
+            nd_set(n, "pz", st_lget("rnp_z", i))
+        }
+        bind i = i + 1.0
+    }
+}
+fn rpg_foes_step(dt) {
+    bind px = st_get("rpg_px", 0.0)
+    bind pz = st_get("rpg_pz", 0.0)
+    bind i = 0.0
+    while i < st_llen("rfo_n") {
+        bind n = st_lget("rfo_n", i)
+        if nd_get(n, "vis") > 0.5 {
+            bind x = st_lget("rfo_x", i)
+            bind z = st_lget("rfo_z", i)
+            bind t = st_lget("rfo_t", i) + dt
+            st_lset("rfo_t", i, t)
+            bind dx = px - x
+            bind dz = pz - z
+            bind d = sqrt(dx * dx + dz * dz)
+            bind wr = to_number(nd_ex(n, "wander", "2"))
+            bind tx = st_lget("rfo_x0", i) + sin(t * 0.5) * wr
+            bind tz = st_lget("rfo_z0", i) + sin(t * 0.37 + 1.0) * wr * 0.6
+            bind sp = 1.4
+            # chase when close (listening quietly makes you harder to notice)
+            if d < sel(st_get("rpg_listen", 0.0) > 0.5, 2.2, 4.2) && st_get("rpg_grace", 0.0) <= 0.0 {
+                bind tx = px
+                bind tz = pz
+                bind sp = 2.6
+            }
+            bind mx = tx - x
+            bind mz = tz - z
+            bind ml = sqrt(mx * mx + mz * mz)
+            if ml > 0.05 {
+                bind stp = min(ml, sp * dt)
+                bind res = rpg_collide(x + mx / ml * stp, z + mz / ml * stp, 0.4)
+                st_lset("rfo_x", i, list_get(res, 0))
+                st_lset("rfo_z", i, list_get(res, 1))
+                if abs(mx) > 0.05 { st_lset("rfo_face", i, sel(mx > 0.0, 1.0, 0.0 - 1.0)) }
+            }
+            nd_set(n, "px", st_lget("rfo_x", i))
+            nd_set(n, "pz", st_lget("rfo_z", i))
+            if d < 0.95 && st_get("rpg_grace", 0.0) <= 0.0 {
+                bind troop = nd_ex(n, "troop", "")
+                if troop != "" {
+                    if bat_start(troop) { st_set("rb_foe_flag", "foe." + st_get("rpg_scene_name", "") + "." + nd_get(n, "name")) }
+                    return 0.0
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+# doors and events: walking into their box
+fn rpg_inside(n, x, z, pad) {
+    return abs(x - nd_get(n, "px")) < nd_get(n, "sx") + pad && abs(z - nd_get(n, "pz")) < nd_get(n, "sz") + pad
+}
+fn rpg_touch_step() {
+    bind x = st_get("rpg_px", 0.0)
+    bind z = st_get("rpg_pz", 0.0)
+    bind i = 0.0
+    while i < st_llen("ri_n") {
+        bind n = st_lget("ri_n", i)
+        bind tag = nd_get(n, "tag")
+        if nd_get(n, "vis") > 0.5 && (tag == "door" || tag == "event") && rpg_inside(n, x, z, 0.1) {
+            if tag == "door" {
+                bind need = nd_ex(n, "need", "")
+                if need == "" || rpg_cond(need) {
+                    rpg_goto(nd_ex(n, "to", "") + "@" + nd_ex(n, "at", ""))
+                    return 0.0
+                }
+                # pushed back out, with a word about why
+                bind back = nd_ex(n, "msg", "")
+                if back != "" && st_get("rpg_door_msg_n", 0.0 - 1.0) != n {
+                    st_set("rpg_door_msg_n", n)
+                    if str_starts_with(back, "talk:") { dlg_start(str_slice(back, 5.0, str_len(back) - 5.0)) } else { rpg_toast(back) }
+                }
+                bind bx = nd_get(n, "px")
+                bind bz = nd_get(n, "pz")
+                bind hx = nd_get(n, "sx") + 0.5
+                bind hz = nd_get(n, "sz") + 0.5
+                bind ox = sel(x > bx, bx + hx - x, x - (bx - hx))
+                bind oz = sel(z > bz, bz + hz - z, z - (bz - hz))
+                if ox < oz { st_set("rpg_px", sel(x > bx, bx + hx, bx - hx)) } else { st_set("rpg_pz", sel(z > bz, bz + hz, bz - hz)) }
+                return 0.0
+            }
+            if tag == "event" {
+                bind key = "ev." + st_get("rpg_scene_name", "") + "." + nd_get(n, "name")
+                bind cond = nd_ex(n, "if", "")
+                if rpg_flag(key) < 0.5 && (cond == "" || rpg_cond(cond)) {
+                    if nd_ex(n, "once", "1") != "0" { rpg_flag_set(key, 1.0) }
+                    dlg_start(nd_ex(n, "talk", ""))
+                    return 0.0
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    if st_get("rpg_door_msg_n", 0.0 - 1.0) >= 0.0 && !rpg_inside(st_get("rpg_door_msg_n", 0.0), x, z, 1.2) { st_set("rpg_door_msg_n", 0.0 - 1.0) }
+    return 0.0
+}
+# the thing the player can use, or -1
+fn rpg_nearest() {
+    bind x = st_get("rpg_px", 0.0)
+    bind z = st_get("rpg_pz", 0.0)
+    bind best = 0.0 - 1.0
+    bind bd = 999.0
+    bind i = 0.0
+    while i < st_llen("ri_n") {
+        bind n = st_lget("ri_n", i)
+        bind tag = nd_get(n, "tag")
+        if nd_get(n, "vis") > 0.5 && tag != "door" && tag != "event" && tag != "hum" && tag != "gate" {
+            bind dx = nd_get(n, "px") - x
+            bind dz = nd_get(n, "pz") - z
+            bind reach = 1.7 + max(nd_get(n, "sx"), nd_get(n, "sz")) * sel(tag == "npc" || tag == "spirit", 0.0, 1.0)
+            bind d = sqrt(dx * dx + dz * dz)
+            if d < reach && d < bd {
+                bind bd = d
+                bind best = n
+            }
+        }
+        bind i = i + 1.0
+    }
+    return best
+}
+fn rpg_verb(n) {
+    bind tag = nd_get(n, "tag")
+    if tag == "npc" || tag == "spirit" { return "Talk" }
+    if tag == "sign" { return "Read" }
+    if tag == "chest" { return sel(rpg_flag("chest." + st_get("rpg_scene_name", "") + "." + nd_get(n, "name")) > 0.5, "", "Open") }
+    if tag == "shrine" { return "Pray" }
+    if tag == "hollow" { return sel(rpg_hollow_open(n), "Close the hollow", "Open the hollow") }
+    return "Use"
+}
+fn rpg_interact() { return rpg_use_node(rpg_nearest()) }
+fn rpg_use_node(n) {
+    if n < 0.0 { return 0.0 }
+    bind tag = nd_get(n, "tag")
+    bind sc = st_get("rpg_scene_name", "")
+    if tag == "npc" || tag == "sign" || tag == "spirit" {
+        # npcs turn to face you
+        bind k = l_index(st_lget_all("rnp_n"), n)
+        if k >= 0.0 { st_lset("rnp_face", k, sel(st_get("rpg_px", 0.0) > nd_get(n, "px"), 1.0, 0.0 - 1.0)) }
+        dlg_start(nd_ex(n, "talk", ""))
+    } else if tag == "chest" {
+        bind key = "chest." + sc + "." + nd_get(n, "name")
+        if rpg_flag(key) > 0.5 { rpg_toast("Empty.")  return 0.0 }
+        rpg_flag_set(key, 1.0)
+        rpg_sfx("chest")
+        bind it = nd_ex(n, "item", "")
+        bind cnt = to_number(nd_ex(n, "n", "1"))
+        bind gold = to_number(nd_ex(n, "gold", "0"))
+        if it != "" { rpg_inv_add(it, cnt) }
+        if gold > 0.0 { rpg_gold_add(gold) }
+        bind msg = "Found"
+        if it != "" { bind msg = msg + " " + rpg_t("items", it, "name") + sel(cnt > 1.0, " x" + num_str(cnt), "") }
+        if gold > 0.0 { bind msg = msg + sel(it != "", " and", "") + " " + num_str(gold) + " gold" }
+        rpg_toast(msg + "!")
+        nd_set(n, "col", c_rgb(96.0, 70.0, 52.0))
+    } else if tag == "shrine" { rpg_shrine_open() }
+    else if tag == "hollow" { rpg_hollow_toggle(n) }
+    return 0.0
+}
+fn st_lget_all(k) {
+    bind out = []
+    bind i = 0.0
+    while i < st_llen(k) {
+        bind out = list_push(out, st_lget(k, i))
+        bind i = i + 1.0
+    }
+    return out
+}
+
+# ── listening (GDD 6.1): hold L, the lead's note hums from hidden things ─────
+fn rpg_listen_step(dt) {
+    bind held = rpg_listen_held()
+    bind l = st_get("rpg_listen", 0.0)
+    bind l = clampf(l + sel(held, dt * 3.0, 0.0 - dt * 3.0), 0.0, 1.0)
+    st_set("rpg_listen", l)
+    st_set("rpg_duck", sel(l > 0.3, 1.0, sel(st_get("rd_voice", 0.0 - 1.0) >= 0.0, 1.0, 0.0)))
+    if !held { st_set("rpg_reveal_t", 0.0)  return 0.0 }
+    bind note = rpg_lead_note()
+    # the lead's own drone, every couple of seconds
+    st_set("rpg_hum_t", st_get("rpg_hum_t", 0.0) - dt)
+    bind pulse = st_get("rpg_hum_t", 0.0) < 0.0
+    if pulse { st_set("rpg_hum_t", 2.2)  rpg_sfx_p("hum_" + note, 0.35, 1.0) }
+    bind x = st_get("rpg_px", 0.0)
+    bind z = st_get("rpg_pz", 0.0)
+    bind near = false
+    bind i = 0.0
+    while i < st_llen("ri_n") {
+        bind n = st_lget("ri_n", i)
+        if nd_get(n, "tag") == "hum" && nd_ex(n, "note", "") == note {
+            bind dx = nd_get(n, "px") - x
+            bind dz = nd_get(n, "pz") - z
+            bind d = sqrt(dx * dx + dz * dz)
+            bind flag = nd_ex(n, "reveal", "")
+            if pulse && d < 16.0 { rpg_sfx_p("bell_" + note, clampf(1.0 - d / 16.0, 0.05, 0.9), 1.0) }
+            if d < 3.2 && flag != "" && rpg_flag(flag) < 0.5 {
+                bind near = true
+                st_set("rpg_reveal_t", st_get("rpg_reveal_t", 0.0) + dt)
+                if st_get("rpg_reveal_t", 0.0) > 1.4 {
+                    rpg_flag_set(flag, 1.0)
+                    rpg_field_refresh()
+                    rpg_sfx("reveal")
+                    rpg_toast(nd_ex(n, "msg", "Something answers your note..."))
+                    st_set("rpg_reveal_t", 0.0)
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    if !near { st_set("rpg_reveal_t", 0.0) }
+    return 0.0
+}
+
+# ── wind hollows (GDD 6.1, the piping of earth) ──────────────────────────────
+fn rpg_hollow_key(n) { return "hol." + st_get("rpg_scene_name", sc_get("name", "")) + "." + nd_get(n, "name") }
+fn rpg_hollow_open(n) {
+    bind k = rpg_hollow_key(n)
+    if st_get(k + ".set", 0.0) < 0.5 { return nd_ex(n, "open", "0") == "1" }
+    return st_get(k, 0.0) > 0.5
+}
+fn rpg_hollow_toggle(n) {
+    bind k = rpg_hollow_key(n)
+    bind open = !rpg_hollow_open(n)
+    st_set(k + ".set", 1.0)
+    st_set(k, bool_num(open))
+    nd_set(n, "col", sel(open, c_rgb(150.0, 210.0, 150.0), c_rgb(70.0, 82.0, 60.0)))
+    rpg_sfx("wind")
+    # the wind plays the chord of every open hollow of this gate
+    bind gate = nd_ex(n, "gate", "")
+    bind open_notes = []
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "tag") == "hollow" && nd_ex(i, "gate", "") == gate && rpg_hollow_open(i) {
+            bind note = nd_ex(i, "note", "")
+            rpg_sfx_p("bell_" + note, 0.5, 1.0)
+            bind open_notes = list_push(open_notes, note)
+        }
+        bind i = i + 1.0
+    }
+    # the gate opens on its chord: exactly these notes open
+    bind g = nd_find_by_name(gate)
+    if g < 0.0 { return 0.0 }
+    bind chord = rpg_csv(nd_ex(g, "chord", ""))
+    bind ok = len(chord) == len(open_notes)
+    bind i = 0.0
+    while i < len(chord) {
+        if l_index(open_notes, list_get(chord, i)) < 0.0 { bind ok = false }
+        bind i = i + 1.0
+    }
+    bind flag = nd_ex(g, "flag", "")
+    if ok && flag != "" && rpg_flag(flag) < 0.5 {
+        rpg_flag_set(flag, 1.0)
+        rpg_field_refresh()
+        rpg_sfx("gate")
+        rpg_toast(nd_ex(g, "msg", "The wind sings the chord - something opens."))
+    } else if len(open_notes) > 0.5 { rpg_toast("The wind plays: " + rpg_notes_text(open_notes)) }
+    return 0.0
+}
+fn rpg_notes_text(l) {
+    bind s = ""
+    bind i = 0.0
+    while i < len(l) {
+        bind s = s + sel(i > 0.0, " + ", "") + rpg_note_name(list_get(l, i))
+        bind i = i + 1.0
+    }
+    return s
+}
+fn nd_find_by_name(name) {
+    if name == "" { return 0.0 - 1.0 }
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "name") == name { return i }
+        bind i = i + 1.0
+    }
+    return 0.0 - 1.0
+}
+
+# ── camera: a fixed three-quarter view that follows (GDD 8.3) ────────────────
+fn rpg_camera(dt) {
+    bind tx = st_get("rpg_px", 0.0)
+    bind tz = st_get("rpg_pz", 0.0)
+    bind k = sel(dt <= 0.0, 1.0, min(1.0, dt * 4.0))
+    bind cx = st_get("rpg_cam_x", tx) + (tx - st_get("rpg_cam_x", tx)) * k
+    bind cz = st_get("rpg_cam_z", tz) + (tz - st_get("rpg_cam_z", tz)) * k
+    st_set("rpg_cam_x", cx)
+    st_set("rpg_cam_z", cz)
+    bind dist = to_number(sc_ex("camdist", "13")) - st_get("rpg_listen", 0.0) * 1.5
+    cam_orbit(cx, 0.0 - 1.0, cz, sc_get("camyaw", 0.0), to_number(sc_ex("campitch", "0.78")), dist, 2.0)
+    plat_listener(cos(cam_yaw()), sin(cam_yaw()), 1.0, 0.0)
+    return 0.0
+}

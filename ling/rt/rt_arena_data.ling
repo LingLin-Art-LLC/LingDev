@@ -1,0 +1,483 @@
+# rt_arena_data.ling - "arena" mode (LingArena: Ghubli Warriors): tables, input devices, sound, the profile
+# (unlocks, options, Job Path) and small helpers. The world (units, physics, camera, monsters) is in
+# rt_arena_world.ling, weapons and moves in rt_arena_combat.ling, the CPU in rt_arena_ai.ling, rounds and the
+# mode itself in rt_arena.ling, menus in rt_arena_ui.ling, drawing in rt_arena_draw.ling.
+
+fn arn_on() { return st_get("arn_on", 0.0) > 0.5 }
+fn arn_scr() { return st_get("arn_scr", "") }
+
+# ── units: fighters (0 and 1) and monsters (2 and up), fields "u<n>.<k>" ──────────
+fn fk(f, k) {
+    if f < 0.5 { return "u0." + k }
+    if f < 1.5 { return "u1." + k }
+    return "u" + num_str(f) + "." + k
+}
+fn fg(f, k) { return st_get(fk(f, k), 0.0) }
+fn fgs(f, k) { return st_get(fk(f, k), "") }
+fn fs(f, k, v) { st_set(fk(f, k), v) }
+fn fadd(f, k, v) { st_set(fk(f, k), st_get(fk(f, k), 0.0) + v) }
+fn foe_of(f) { return 1.0 - f }
+
+# ── tables (data/*.txt: "|" columns, "#" comments) ─────────────────────────────
+fn arn_tbl_cols(name) {
+    if name == "fighters" { return ["id", "name", "job", "line", "tier", "voice", "hp", "pow", "def", "spd", "jump", "weight", "weapon", "col", "n", "s", "u", "d", "super", "ult", "unlock", "bio"] }
+    if name == "weapons" { return ["id", "sprite", "class", "len", "width", "dmg", "speed", "kb", "heavy", "trail", "dual"] }
+    if name == "monsters" { return ["id", "name", "hp", "pow", "def", "spd", "mat", "size", "attack", "range", "xp", "aggro", "col"] }
+    if name == "moves" { return ["id", "name", "kind", "dmg", "start", "active", "recover", "eff", "col", "params"] }
+    if name == "stages" { return ["id", "name", "scene", "bgm", "desc"] }
+    return []
+}
+fn arn_tbl_load_all() {
+    if st_get("arn_tbl_done", 0.0) > 0.5 { return 0.0 }
+    arn_tbl_load("fighters")
+    arn_tbl_load("weapons")
+    arn_tbl_load("moves")
+    arn_tbl_load("monsters")
+    st_set("arn_tbl_done", 1.0)
+    return 0.0
+}
+fn arn_tbl_load(name) {
+    bind cols = arn_tbl_cols(name)
+    bind ids = []
+    bind lines = str_split(str_replace(plat_read(game_path("data/" + name + ".txt")), "\r", ""), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        if ln != "" && !str_starts_with(ln, "#") {
+            bind f = str_split(ln, "|")
+            bind id = str_trim(list_get(f, 0))
+            bind ids = list_push(ids, id)
+            bind k = 1.0
+            while k < len(cols) {
+                bind v = ""
+                if k < len(f) { bind v = str_trim(list_get(f, k)) }
+                st_set("T." + name + "." + id + "." + list_get(cols, k), v)
+                bind k = k + 1.0
+            }
+            if name == "moves" { arn_params("mv." + id + ".", sel(len(f) > 9.0, list_get(f, 9.0), "")) }
+            if name == "weapons" { arn_params("wp." + id + ".", sel(len(f) > 8.0, list_get(f, 8.0), "")) }
+        }
+        bind i = i + 1.0
+    }
+    st_set("T." + name + "._ids", ids)
+    return ids
+}
+# "k=v,k=v" -> st keys prefix+k (numbers when they parse, else strings)
+fn arn_params(prefix, s) {
+    bind parts = str_split(str_trim(s), ",")
+    bind i = 0.0
+    while i < len(parts) {
+        bind p = str_trim(list_get(parts, i))
+        bind eq = str_find(p, "=")
+        if eq > 0.0 {
+            bind k = str_slice(p, 0.0, eq)
+            bind v = str_slice(p, eq + 1.0, str_len(p) - eq - 1.0)
+            if l_has(["style", "at", "where", "eff"], k) { st_set(prefix + k, v) } else { st_set(prefix + k, to_number(v)) }
+        }
+        bind i = i + 1.0
+    }
+}
+fn arn_t(tbl, id, col) { return st_get("T." + tbl + "." + id + "." + col, "") }
+fn arn_tn(tbl, id, col) {
+    bind v = arn_t(tbl, id, col)
+    if v == "" { return 0.0 }
+    return to_number(v)
+}
+fn arn_ids(tbl) { return st_get("T." + tbl + "._ids", []) }
+fn arn_mp(id, k, d) { return st_get("mv." + id + "." + k, d) }
+fn arn_wp(id, k, d) { return st_get("wp." + id + "." + k, d) }
+fn arn_col(s) {
+    bind f = str_split(s, ",")
+    if len(f) < 3.0 { return c_rgb(255.0, 255.0, 255.0) }
+    return c_rgb(to_number(list_get(f, 0)), to_number(list_get(f, 1)), to_number(list_get(f, 2)))
+}
+fn arn_fcol(id) { return arn_col(arn_t("fighters", id, "col")) }
+fn arn_fname(id) { return arn_t("fighters", id, "name") }
+fn arn_fjob(id) { return arn_t("fighters", id, "job") }
+fn arn_voice(id) { return arn_t("fighters", id, "voice") }
+
+# the stages: scenes/<id>.lscene (the fight stages of the roster screens)
+fn arn_stages() { return ["coliseum", "forest", "harbor", "cave", "roofs", "throne"] }
+fn arn_stage_name(s) {
+    if s == "coliseum" { return "Rainbow Coliseum" }
+    if s == "forest" { return "Ghubli Forest Shrine" }
+    if s == "harbor" { return "Sky Harbor" }
+    if s == "cave" { return "Crystal Cavern" }
+    if s == "roofs" { return "Lantern Rooftops" }
+    if s == "throne" { return "Prism Throne" }
+    return s
+}
+
+# ── unlocks and the profile (%APPDATA%/LingArena/profile.txt, key=value) ──────
+fn arn_save_dir() {
+    bind ad = env_get("APPDATA")
+    if ad != "" && ad != "()" { return p_join(ad, "LingArena") }
+    bind hm = env_get("HOME")
+    if hm != "" && hm != "()" { return p_join(hm, ".lingarena") }
+    return "saves"
+}
+fn arn_prof(k, d) { return st_get("pf." + k, d) }
+fn arn_prof_set(k, v) {
+    st_set("pf." + k, v)
+    bind keys = st_get("pf_keys", [])
+    if !l_has(keys, k) { st_set("pf_keys", list_push(keys, k)) }
+}
+# a text value (saved with an "s:" mark, so it loads back as text)
+fn arn_prof_sets(k, v) {
+    arn_prof_set(k, v)
+    bind sk = st_get("pf_skeys", [])
+    if !l_has(sk, k) { st_set("pf_skeys", list_push(sk, k)) }
+}
+fn arn_profile_load() {
+    if st_get("arn_prof_done", 0.0) > 0.5 { return 0.0 }
+    st_set("arn_prof_done", 1.0)
+    # defaults
+    arn_prof_sets("rules", "bout")
+    arn_prof_set("rounds", 2.0)
+    arn_prof_set("timer", 99.0)
+    arn_prof_set("stocks", 3.0)
+    arn_prof_set("cpu", 4.0)
+    arn_prof_set("music", 0.7)
+    arn_prof_set("sfx", 0.9)
+    arn_prof_set("voice", 1.0)
+    arn_prof_set("unlock_all", 0.0)
+    arn_prof_set("rumble", 1.0)
+    arn_jp_reset()
+    bind txt = plat_read(p_join(arn_save_dir(), "profile.txt"))
+    bind lines = str_split(str_replace(txt, "\r", ""), "\n")
+    bind i = 0.0
+    while i < len(lines) {
+        bind ln = str_trim(list_get(lines, i))
+        bind eq = str_find(ln, "=")
+        if eq > 0.0 && !str_starts_with(ln, "#") {
+            bind k = str_slice(ln, 0.0, eq)
+            bind v = str_slice(ln, eq + 1.0, str_len(ln) - eq - 1.0)
+            if str_starts_with(v, "s:") { arn_prof_sets(k, str_slice(v, 2.0, str_len(v) - 2.0)) } else { arn_prof_set(k, to_number(v)) }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+fn arn_profile_save() {
+    if !plat_can_write() { return false }
+    plat_mkdir(arn_save_dir())
+    bind s = "# LingArena profile: unlocks, options and the Job Path warrior\n"
+    bind keys = st_get("pf_keys", [])
+    bind i = 0.0
+    while i < len(keys) {
+        bind k = list_get(keys, i)
+        bind v = st_get("pf." + k, 0.0)
+        if l_has(st_get("pf_skeys", []), k) { bind s = s + k + "=s:" + v + "\n" } else { bind s = s + k + "=" + num_str(v) + "\n" }
+        bind i = i + 1.0
+    }
+    plat_write(p_join(arn_save_dir(), "profile.txt"), s)
+    return true
+}
+fn arn_unlocked(id) {
+    if arn_prof("unlock_all", 0.0) > 0.5 { return true }
+    bind u = arn_t("fighters", id, "unlock")
+    if u == "" { return true }
+    return arn_prof("unl." + id, 0.0) > 0.5
+}
+# returns true when it is new
+fn arn_unlock(id) {
+    if arn_prof("unl." + id, 0.0) > 0.5 || arn_t("fighters", id, "unlock") == "" { return false }
+    arn_prof_set("unl." + id, 1.0)
+    arn_profile_save()
+    return true
+}
+# after an Arcade clear with fighter `id`: its third job, and the hidden classes
+fn arn_arcade_cleared(id) {
+    arn_prof_set("clear." + id, 1.0)
+    bind news = []
+    bind ids = arn_ids("fighters")
+    bind i = 0.0
+    while i < len(ids) {
+        bind o = list_get(ids, i)
+        if arn_t("fighters", o, "unlock") == "clear:" + id && arn_unlock(o) { bind news = list_push(news, o) }
+        bind i = i + 1.0
+    }
+    bind jr = arn_prof("clear.jester", 0.0) + arn_prof("clear.harlequin", 0.0)
+    bind rr = arn_prof("clear.ranger", 0.0) + arn_prof("clear.crackshooter", 0.0)
+    if jr > 0.5 && rr > 0.5 && arn_unlock("bowjester") { bind news = list_push(news, "bowjester") }
+    if arn_unlock("rainbo") { bind news = list_push(news, "rainbo") }
+    arn_profile_save()
+    return news
+}
+
+# ── Job Path warrior (GDD 6): a Vagrant who levels, spends stat points and changes job ──
+fn arn_jp_reset() {
+    arn_prof_sets("jp.job", "vagrant")
+    arn_prof_set("jp.lv", 1.0)
+    arn_prof_set("jp.xp", 0.0)
+    arn_prof_set("jp.str", 0.0)
+    arn_prof_set("jp.sta", 0.0)
+    arn_prof_set("jp.dex", 0.0)
+    arn_prof_set("jp.int", 0.0)
+    arn_prof_set("jp.pts", 0.0)
+    arn_prof_set("jp.wins", 0.0)
+    arn_prof_set("jp.rainbo", 0.0)
+}
+fn arn_jp_xp_next(lv) { return 60.0 + lv * 40.0 }
+# gives xp; returns the number of levels gained
+fn arn_jp_gain(xp) {
+    bind ups = 0.0
+    arn_prof_set("jp.xp", arn_prof("jp.xp", 0.0) + xp)
+    while arn_prof("jp.xp", 0.0) >= arn_jp_xp_next(arn_prof("jp.lv", 1.0)) && arn_prof("jp.lv", 1.0) < 60.0 {
+        arn_prof_set("jp.xp", arn_prof("jp.xp", 0.0) - arn_jp_xp_next(arn_prof("jp.lv", 1.0)))
+        arn_prof_set("jp.lv", arn_prof("jp.lv", 1.0) + 1.0)
+        arn_prof_set("jp.pts", arn_prof("jp.pts", 0.0) + 3.0)
+        bind ups = ups + 1.0
+    }
+    return ups
+}
+# the job changes open to the warrior now (FlyFF-style tree: Vagrant -> 2nd job at 10 -> 3rd job at 25,
+# hidden Bow Jester at 30 for the acrobat line once Rainbo has been beaten in Job Path)
+fn arn_jp_changes() {
+    bind job = arn_prof("jp.job", "vagrant")
+    bind lv = arn_prof("jp.lv", 1.0)
+    if job == "vagrant" && lv >= 10.0 { return ["knight", "blade", "mindwarden", "elementalist", "ringmaster", "fistmonk", "jester", "ranger"] }
+    bind out = []
+    if arn_tn("fighters", job, "tier") == 2.0 && lv >= 25.0 {
+        bind ids = arn_ids("fighters")
+        bind i = 0.0
+        while i < len(ids) {
+            if arn_t("fighters", list_get(ids, i), "unlock") == "clear:" + job { bind out = list_push(out, list_get(ids, i)) }
+            bind i = i + 1.0
+        }
+    }
+    if l_has(["jester", "harlequin", "ranger", "crackshooter"], job) && lv >= 30.0 && arn_prof("jp.rainbo", 0.0) > 0.5 { bind out = list_push(out, "bowjester") }
+    return out
+}
+fn arn_jp_change(to) {
+    arn_prof_sets("jp.job", to)
+    arn_prof_set("unl." + to, 1.0)
+    arn_profile_save()
+}
+
+# ── input devices: "kb" (keyboard) and "p0".."p3" (gamepads) ──────────────────
+fn arn_devs() { return ["kb", "p0", "p1", "p2", "p3"] }
+fn arn_pad_i(dev) { return to_number(str_slice(dev, 1.0, 1.0)) }
+fn arn_dev_ok(dev) {
+    if dev == "kb" { return true }
+    if dev == "cpu" || dev == "" { return false }
+    return plat_padx_connected(arn_pad_i(dev))
+}
+fn arn_dev_name(dev) {
+    if dev == "kb" { return "Keyboard" }
+    if dev == "cpu" { return "CPU" }
+    return "Pad " + num_str(arn_pad_i(dev) + 1.0)
+}
+# button held / pressed by an abstract name: jump light heavy special grab guard dodge super start taunt ok back
+fn arn_kb_keys(b) {
+    if b == "jump" { return ["space"] }
+    if b == "light" { return ["j"] }
+    if b == "heavy" { return ["k"] }
+    if b == "special" { return ["l"] }
+    if b == "grab" { return ["u"] }
+    if b == "guard" { return ["i", "lshift"] }
+    if b == "dodge" { return ["o"] }
+    if b == "super" { return ["p"] }
+    if b == "ult" { return ["h"] }
+    if b == "start" { return ["p", "enter", "return"] }
+    if b == "taunt" { return ["t"] }
+    if b == "ok" { return ["enter", "return", "space", "j"] }
+    if b == "back" { return ["backspace", "k", "q"] }
+    if b == "page" { return ["tab"] }
+    return []
+}
+fn arn_pad_btn(b) {
+    if b == "jump" { return ["a"] }
+    if b == "light" { return ["x"] }
+    if b == "heavy" { return ["y"] }
+    if b == "special" { return ["b"] }
+    if b == "grab" { return ["lb"] }
+    if b == "super" { return ["rb"] }
+    if b == "start" { return ["start"] }
+    if b == "taunt" { return ["select"] }
+    if b == "ok" { return ["a", "start"] }
+    if b == "back" { return ["b"] }
+    if b == "page" { return ["select"] }
+    return []
+}
+fn arn_down(dev, b) {
+    if dev == "kb" {
+        bind ks = arn_kb_keys(b)
+        bind i = 0.0
+        while i < len(ks) {
+            if key_down(list_get(ks, i)) { return true }
+            bind i = i + 1.0
+        }
+        return false
+    }
+    if !arn_dev_ok(dev) { return false }
+    bind pi = arn_pad_i(dev)
+    if b == "guard" { return plat_padx_lt(pi) > 0.45 || plat_padx_down(pi, "lt") }
+    if b == "dodge" { return plat_padx_rt(pi) > 0.45 || plat_padx_down(pi, "rt") }
+    if b == "ult" { return plat_padx_down(pi, "lb") && plat_padx_down(pi, "rb") }
+    bind bs = arn_pad_btn(b)
+    bind i = 0.0
+    while i < len(bs) {
+        if plat_padx_down(pi, list_get(bs, i)) { return true }
+        bind i = i + 1.0
+    }
+    return false
+}
+fn arn_pressed(dev, b) {
+    if dev == "kb" {
+        bind ks = arn_kb_keys(b)
+        bind i = 0.0
+        while i < len(ks) {
+            if key_pressed(list_get(ks, i)) { return true }
+            bind i = i + 1.0
+        }
+        return false
+    }
+    if !arn_dev_ok(dev) { return false }
+    bind pi = arn_pad_i(dev)
+    if b == "guard" || b == "dodge" {
+        # triggers: edge from the analog value, kept per pad
+        bind key = "arn_tr." + dev + "." + b
+        bind now = arn_down(dev, b)
+        bind was = st_get(key, 0.0) > 0.5
+        bind f = st_get("game_frames", 0.0)
+        if st_get(key + ".f", 0.0 - 1.0) != f {
+            st_set(key + ".f", f)
+            st_set(key + ".e", sel(now && !was, 1.0, 0.0))
+            st_set(key, sel(now, 1.0, 0.0))
+        }
+        return st_get(key + ".e", 0.0) > 0.5
+    }
+    if b == "ult" { return (plat_padx_pressed(pi, "rb") && plat_padx_down(pi, "lb")) || (plat_padx_pressed(pi, "lb") && plat_padx_down(pi, "rb")) }
+    bind bs = arn_pad_btn(b)
+    bind i = 0.0
+    while i < len(bs) {
+        if plat_padx_pressed(pi, list_get(bs, i)) { return true }
+        bind i = i + 1.0
+    }
+    return false
+}
+# the stick (and d-pad / WASD) as [x, y], y down
+fn arn_axis(dev) {
+    bind ax = 0.0
+    bind ay = 0.0
+    if dev == "kb" {
+        if key_down("a") || key_down("left") { bind ax = ax - 1.0 }
+        if key_down("d") || key_down("right") { bind ax = ax + 1.0 }
+        if key_down("w") || key_down("up") { bind ay = ay - 1.0 }
+        if key_down("s") || key_down("down") { bind ay = ay + 1.0 }
+        return [ax, ay]
+    }
+    if !arn_dev_ok(dev) { return [0.0, 0.0] }
+    bind pi = arn_pad_i(dev)
+    bind ax = plat_padx_lx(pi)
+    bind ay = plat_padx_ly(pi)
+    if abs(ax) < 0.25 { bind ax = 0.0 }
+    if abs(ay) < 0.25 { bind ay = 0.0 }
+    if plat_padx_down(pi, "left") { bind ax = 0.0 - 1.0 }
+    if plat_padx_down(pi, "right") { bind ax = 1.0 }
+    if plat_padx_down(pi, "up") { bind ay = 0.0 - 1.0 }
+    if plat_padx_down(pi, "down") { bind ay = 1.0 }
+    return [ax, ay]
+}
+# menu direction edges per device ("up" "down" "left" "right" or "")
+fn arn_nav(dev) {
+    bind f = st_get("game_frames", 0.0)
+    bind key = "arn_nav." + dev
+    if st_get(key + ".f", 0.0 - 1.0) == f { return st_get(key + ".e", "") }
+    st_set(key + ".f", f)
+    bind a = arn_axis(dev)
+    bind now = ""
+    if list_get(a, 1) < 0.0 - 0.55 { bind now = "up" }
+    if list_get(a, 1) > 0.55 { bind now = "down" }
+    if list_get(a, 0) < 0.0 - 0.55 { bind now = "left" }
+    if list_get(a, 0) > 0.55 { bind now = "right" }
+    bind was = st_get(key + ".d", "")
+    bind e = sel(now != was, now, "")
+    # held: repeat after 0.4 s, then every 0.11 s
+    bind ht = st_get(key + ".t", 0.0)
+    if now != "" && now == was {
+        bind ht = ht + game_dt()
+        if ht > 0.4 { bind e = now  bind ht = 0.29 }
+    } else { bind ht = 0.0 }
+    st_set(key + ".t", ht)
+    st_set(key + ".d", now)
+    st_set(key + ".e", e)
+    return e
+}
+# any device: the first one that did it ("" if none)
+fn arn_any(b) {
+    bind ds = arn_devs()
+    bind i = 0.0
+    while i < len(ds) {
+        if arn_pressed(list_get(ds, i), b) { return list_get(ds, i) }
+        bind i = i + 1.0
+    }
+    if b == "ok" && st_get("arn_auto_fire", 0.0) > 0.5 { return "kb" }
+    return ""
+}
+fn arn_any_nav() {
+    bind ds = arn_devs()
+    bind i = 0.0
+    while i < len(ds) {
+        bind e = arn_nav(list_get(ds, i))
+        if e != "" { return e }
+        bind i = i + 1.0
+    }
+    return ""
+}
+fn arn_rumble(dev, lo, hi, ms) {
+    if arn_prof("rumble", 1.0) < 0.5 || dev == "kb" || dev == "cpu" || dev == "" { return 0.0 }
+    plat_padx_rumble(arn_pad_i(dev), lo, hi)
+    st_set("arn_rmb." + dev, ms / 1000.0)
+    return 0.0
+}
+fn arn_rumble_tick(dt) {
+    bind ds = ["p0", "p1", "p2", "p3"]
+    bind i = 0.0
+    while i < len(ds) {
+        bind d = list_get(ds, i)
+        bind t = st_get("arn_rmb." + d, 0.0)
+        if t > 0.0 {
+            bind t = t - dt
+            if t <= 0.0 { plat_padx_rumble(arn_pad_i(d), 0.0, 0.0) }
+            st_set("arn_rmb." + d, t)
+        }
+        bind i = i + 1.0
+    }
+}
+
+# ── sound: samples (sfx, voice) and music ──────────────────────────────────────
+fn arn_sample(path, vol, pitch) {
+    if !plat_has_audio() { return 0.0 }
+    bind key = "asx." + path
+    bind id = st_get(key, 0.0 - 2.0)
+    if id < 0.0 - 1.5 {
+        bind id = 0.0 - 1.0
+        if file_exists(game_path(path)) { bind id = plat_sample_load(game_path(path)) }
+        st_set(key, id)
+    }
+    if id >= 0.0 { plat_sample_play_pitch(id, vol, pitch) }
+    return id
+}
+fn arn_sfx(name) { return arn_sfx_p(name, 1.0, 1.0) }
+fn arn_sfx_p(name, vol, pitch) { return arn_sample("assets/sfx/" + name + ".wav", vol * arn_prof("sfx", 0.9), pitch) }
+# a voice line: assets/vo/<group>/<id>.wav; one at a time per speaker (grunts give way to shouts)
+fn arn_vo(group, id, prio) {
+    if group == "" { return 0.0 }
+    bind now = st_get("game_t", 0.0)
+    bind busy = st_get("avo_until." + group, 0.0)
+    if now < busy && prio <= st_get("avo_prio." + group, 0.0) { return 0.0 }
+    bind path = "assets/vo/" + group + "/" + id + ".wav"
+    bind r = arn_sample(path, 1.0 * arn_prof("voice", 1.0), 1.0)
+    if r >= 0.0 {
+        st_set("avo_until." + group, now + sel(prio > 1.5, 1.2, 0.45))
+        st_set("avo_prio." + group, prio)
+    }
+    return 0.0
+}
+fn arn_announce(id) { arn_vo("announcer", id, 3.0) }
+fn arn_music(name) {
+    st_set("rpg_music_vol", arn_prof("music", 0.7))
+    rpg_music(name)
+}

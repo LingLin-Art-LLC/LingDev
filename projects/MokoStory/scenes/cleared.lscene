@@ -1,0 +1,9 @@
+lingdev-scene|v=1
+scene|name=Page cleared|kind=2d|bg=16773366|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=10|camy=-2|camz=0|camyaw=0|campitch=0.15|camzd=22|hud=|next=|music=assets/music/title.wav|grav=9|floor=0|ex=bg3d%3Dscenes/page4.lscene;bgspin%3D0.04;bgzd%3D2|nextid=8
+node|id=1|kind=panel|name=Card|par=0|px=0|py=120|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16775922|src=|vis=1|lock=0|tag=|scr=|a=0.94|b=0|c=0|d=0|txt=|ex=|w=700|h=440|anc=tc
+node|id=2|kind=label|name=Yummy! Page clear!|par=0|px=0|py=150|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15756960|src=|vis=1|lock=0|tag=|scr=|a=48|b=0|c=0|d=0|txt=Yummy! Page clear!|ex=|w=1280|h=56|anc=tc
+node|id=3|kind=label|name={$pagename}|par=0|px=0|py=220|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7225434|src=|vis=1|lock=0|tag=|scr=|a=24|b=0|c=0|d=0|txt={$pagename}|ex=|w=1280|h=32|anc=tc
+node|id=4|kind=label|name=Fruits  {$fruits} |par=0|px=0|py=290|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7225434|src=|vis=1|lock=0|tag=|scr=|a=20|b=0|c=0|d=0|txt=Fruits  {$fruits}      Melons  {$melons}      Time  {$time}|ex=|w=1280|h=28|anc=tc
+node|id=5|kind=label|name={$hearts}|par=0|px=0|py=340|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16755260|src=|vis=1|lock=0|tag=|scr=|a=30|b=0|c=0|d=0|txt={$hearts}|ex=|w=1280|h=38|anc=tc
+node|id=6|kind=button|name=NEXT PAGE|par=0|px=0|py=420|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7225434|src=|vis=1|lock=0|tag=|scr=goto:@next|a=20|b=0|c=0|d=0|txt=NEXT PAGE|ex=style%3Dtext;hi%3D15751830|w=300|h=44|anc=tc
+node|id=7|kind=button|name=THE BOOK|par=0|px=0|py=474|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=11171990|src=|vis=1|lock=0|tag=|scr=goto:scenes/pages.lscene|a=20|b=0|c=0|d=0|txt=THE BOOK|ex=style%3Dtext;hi%3D15751830|w=300|h=44|anc=tc

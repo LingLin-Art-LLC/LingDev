@@ -1,0 +1,252 @@
+# rt_rpg_bat_fx.ling - drawing the "rpg" mode's battles (rt_rpg_bat.ling): backdrop, sprites, the timing
+# ring, party panels, command menus, banners, damage popups, victory and defeat cards.
+
+# ── drawing ──────────────────────────────────────────────────────────────────
+fn bat_draw(x, y, w, h) {
+    if !bat_on() { return 0.0 }
+    st_set("rb_x", x)  st_set("rb_y", y)  st_set("rb_w", w)  st_set("rb_h", h)
+    bind s = h / 720.0
+    bind t = st_get("game_t", 0.0)
+    bind ph = st_get("rb_phase", "")
+    bind intro = clampf(st_get("rb_pt", 0.0) / 0.5, 0.0, 1.0)
+    if ph != "intro" { bind intro = 1.0 }
+    g_rect(x, y, w, h, rpg_c("ink"))
+    rpg_draw_cover(st_get("rb_bg", 0.0 - 1.0), x, y, w, h, intro)
+    g_rect_a(x, y + h * 0.55, w, h * 0.45, rpg_c("ink"), 0.35)
+    # beat pulse
+    bind bp = rpg_beat_phase()
+    bind pulse = max(0.0, 1.0 - bp * 4.0)
+    g_disc_a(x + w * 0.5, y + 34.0 * s, (8.0 + pulse * 6.0) * s, rpg_c("gold"), 0.4 + pulse * 0.6)
+    # enemies
+    bind i = 0.0
+    while i < st_llen("be_id") {
+        bind fade = st_lget("be_fade", i)
+        if fade > 0.01 {
+            bind eid = st_lget("be_id", i)
+            bind ex = bat_ex(i)
+            bind ey = bat_ey(i)
+            bind sz = bat_esize(i)
+            bind anim = st_lget("be_anim", i)
+            bind at = st_lget("be_at", i) + game_dt()
+            st_lset("be_at", i, at)
+            if anim != "idle" && at > rpg_sheet_len(rpg_t("enemies", eid, "sprite"), anim) { st_lset("be_anim", i, "idle")  bind anim = "idle" }
+            g_disc_a(ex, ey - 4.0 * s, sz * 0.28, rpg_c("ink"), 0.35 * fade)
+            rpg_draw_sprite2d(rpg_t("enemies", eid, "sprite"), anim, at, ex, ey, sz, fade * intro)
+            if st_lget("be_alive", i) > 0.5 { bat_draw_enemy_bar(i, ex, ey, sz, s) }
+        }
+        bind i = i + 1.0
+    }
+    # party
+    bind p = rpg_party()
+    bind k = 0.0
+    while k < len(p) {
+        bind id = list_get(p, k)
+        bind px = bat_px(k)
+        bind py = bat_py(k)
+        bind anim = st_get("bp_anim." + id, "idle")
+        bind at = st_get("bp_at." + id, 0.0) + game_dt()
+        st_set("bp_at." + id, at)
+        bind spr = rpg_t("party", id, "sprite")
+        if anim != "idle" && at > rpg_sheet_len(spr, anim) { st_set("bp_anim." + id, "idle")  bind anim = "idle" }
+        bind al = sel(bat_up(id), 1.0, 0.35)
+        g_disc_a(px, py - 4.0 * s, 50.0 * s, rpg_c("ink"), 0.35)
+        if ph == "cmd" && k == st_get("rb_actor", 0.0) { g_disc_a(px, py - 4.0 * s, 58.0 * s, rpg_note_col(rpg_pm_s(id, "note")), 0.35 + 0.2 * sin(t * 5.0)) }
+        rpg_draw_sprite2d(spr, anim, at, px, py, h * 0.3, al * intro)
+        if st_get("bp_res." + id, 0.0) > 0.5 { g_ring(px, py - h * 0.15, 40.0 * s + sin(t * 4.0) * 4.0 * s, rpg_c("gold")) }
+        bind k = k + 1.0
+    }
+    # timing ring
+    if ph == "aim" || ph == "enemy_aim" { bat_draw_ring(s) }
+    bat_draw_party_panel(x, y, w, h, s)
+    if ph == "cmd" { bat_draw_menu(x, y, w, h, s) }
+    # message line
+    bind msg = st_get("rb_msg", "")
+    if msg != "" && ph != "win" && ph != "lose" {
+        g_rrect_a(x + w * 0.5 - 360.0 * s, y + 60.0 * s, 720.0 * s, 36.0 * s, 8.0 * s, rpg_c("paper"), 0.88)
+        g_text_c(x + w * 0.5, y + 69.0 * s, 17.0 * s, rpg_c("ink"), msg)
+    }
+    if st_get("rb_disso", 0.0) > 0.0 { g_text(x + 24.0 * s, y + 24.0 * s, 16.0 * s, rpg_c("red"), "Dissonance (" + num_str(st_get("rb_disso", 0.0)) + ")") }
+    # banner
+    bind bt = st_get("rb_banner_t", 9.0)
+    if st_get("rb_banner", "") != "" && bt < 1.6 {
+        bind a = clampf(1.6 - bt, 0.0, 1.0)
+        bind pop = 1.0 + max(0.0, 0.25 - bt) * 1.2
+        bind sz = 38.0 * s * pop
+        g_text_c(x + w * 0.5 + 2.0, y + h * 0.2 + 2.0, sz, rpg_c("ink"), st_get("rb_banner", ""))
+        g_text_c(x + w * 0.5, y + h * 0.2, sz, st_get("rb_banner_c", rpg_c("gold")), st_get("rb_banner", ""))
+    }
+    # popups
+    bind i = 0.0
+    while i < st_llen("bpp_t") {
+        bind pt = st_lget("bpp_t", i)
+        bind py = st_lget("bpp_y", i) - pt * 50.0 * s
+        bind sz = 28.0 * s * (1.0 + max(0.0, 0.15 - pt) * 2.0)
+        g_text_c(st_lget("bpp_x", i) + 2.0, py + 2.0, sz, rpg_c("ink"), st_lget("bpp_txt", i))
+        g_text_c(st_lget("bpp_x", i), py, sz, st_lget("bpp_c", i), st_lget("bpp_txt", i))
+        bind i = i + 1.0
+    }
+    if ph == "win" { bat_draw_results(x, y, w, h, s) }
+    if ph == "lose" { bat_draw_lose(x, y, w, h, s) }
+    if ph == "intro" {
+        g_rect_a(x, y, w, h, rpg_c("ink"), 1.0 - intro)
+        g_text_c(x + w * 0.5, y + h * 0.42, 40.0 * s, rpg_c("paper"), "The silence stirs...")
+    }
+    return 0.0
+}
+fn bat_draw_enemy_bar(i, ex, ey, sz, s) {
+    bind eid = st_lget("be_id", i)
+    bind bw = 120.0 * s
+    bind by = ey + 10.0 * s
+    bind note = rpg_t("enemies", eid, "note")
+    g_rrect_a(ex - bw * 0.5 - 6.0 * s, by - 4.0 * s, bw + 12.0 * s, 40.0 * s, 6.0 * s, rpg_c("paper"), 0.85)
+    g_text(ex - bw * 0.5 + 18.0 * s, by, 14.0 * s, rpg_c("ink"), rpg_t("enemies", eid, "name"))
+    g_disc(ex - bw * 0.5 + 6.0 * s, by + 8.0 * s, 7.0 * s, rpg_note_col(note))
+    g_rect(ex - bw * 0.5, by + 20.0 * s, bw, 8.0 * s, rpg_c("paper2"))
+    g_rect(ex - bw * 0.5, by + 20.0 * s, bw * clampf(st_lget("be_hp", i) / max(1.0, st_lget("be_max", i)), 0.0, 1.0), 8.0 * s, rpg_c("hp"))
+    if st_lget("be_stun", i) > 0.5 { g_text_c(ex, ey - sz - 10.0 * s, 14.0 * s, rpg_c("gold"), "~ ringing ~") }
+    # target cursor
+    bind ph = st_get("rb_phase", "")
+    bind tgt = (ph == "cmd" && st_get("rb_menu", "") == "target") || ph == "aim"
+    if tgt && st_get("rb_target", 0.0) == i {
+        bind ty = ey - sz - 24.0 * s + sin(st_get("game_t", 0.0) * 6.0) * 4.0 * s
+        g_tri(ex - 12.0 * s, ty, ex + 12.0 * s, ty, ex, ty + 16.0 * s, rpg_c("red"))
+        g_text_c(ex, ty - 24.0 * s, 13.0 * s, rpg_c("paper"), rpg_note_name(note) + " / " + rpg_note_phase(note))
+    }
+}
+fn bat_draw_ring(s) {
+    bind now = st_get("game_t", 0.0)
+    bind at = st_get("rb_aim_at", 0.0)
+    bind from = st_get("rb_aim_from", now)
+    bind cx = 0.0
+    bind cy = 0.0
+    bind c = rpg_c("gold")
+    if st_get("rb_phase", "") == "aim" {
+        bind i = st_get("rb_target", 0.0)
+        bind cx = bat_ex(i)
+        bind cy = bat_ey(i) - bat_esize(i) * 0.5
+        bind c = rpg_note_col(st_get("rb_pnote", rpg_pm_s(bat_actor(), "note")))
+        if st_get("rb_pkind", "") == "art" {
+            bind cx = st_get("rb_x", 0.0) + st_get("rb_w", 1280.0) * 0.5
+            bind cy = st_get("rb_y", 0.0) + st_get("rb_h", 720.0) * 0.45
+        }
+    } else {
+        bind tk = st_get("rb_etarget", 0.0)
+        bind cx = bat_px(tk)
+        bind cy = bat_py(tk) - st_get("rb_h", 720.0) * 0.15
+        bind c = rpg_c("red")
+    }
+    bind r0 = 34.0 * s
+    bind k = clampf((at - now) / max(0.05, at - from), 0.0, 1.0)
+    bind r = r0 + k * 150.0 * s
+    bind j = 0.0
+    while j < 3.0 {
+        g_ring(cx, cy, r0 + j, rpg_c("paper"))
+        g_ring(cx, cy, r + j, c)
+        bind j = j + 1.0
+    }
+    bind g = st_get("rb_aim_grade", "")
+    if g == "" { g_text_c(cx, cy + r0 + 10.0 * s, 15.0 * s, rpg_c("paper"), sel(st_get("rb_phase", "") == "aim", "on the beat!", "block on the beat!")) }
+}
+fn bat_draw_party_panel(x, y, w, h, s) {
+    bind p = rpg_party()
+    bind pw = 300.0 * s
+    bind ph = 74.0 * s
+    bind k = 0.0
+    while k < len(p) {
+        bind id = list_get(p, k)
+        bind px = x + 20.0 * s + k * (pw + 14.0 * s)
+        bind py = y + h - ph - 16.0 * s
+        bind on = st_get("rb_phase", "") == "cmd" && st_get("rb_actor", 0.0) == k
+        rpg_panel(px, py, pw, ph, 1.0)
+        if on { g_rframe(px + 1.0, py + 1.0, pw - 2.0, ph - 2.0, 9.0, rpg_c("red")) }
+        bind note = rpg_pm_s(id, "note")
+        g_disc(px + 24.0 * s, py + 24.0 * s, 11.0 * s, rpg_note_col(note))
+        g_text_c(px + 24.0 * s, py + 17.0 * s, 11.0 * s, rpg_c("ink"), substr(rpg_note_name(note), 0.0, 1.0))
+        g_text(px + 44.0 * s, py + 12.0 * s, 18.0 * s, rpg_c("ink"), rpg_t("party", id, "name") + "   Lv " + num_str(rpg_pm(id, "lv")))
+        bind hp = rpg_pm(id, "hp")
+        bind mhp = max(1.0, rpg_stat(id, "hp"))
+        g_rect(px + 16.0 * s, py + 42.0 * s, pw * 0.58, 9.0 * s, rpg_c("paper2"))
+        g_rect(px + 16.0 * s, py + 42.0 * s, pw * 0.58 * clampf(hp / mhp, 0.0, 1.0), 9.0 * s, rpg_c("hp"))
+        g_text(px + 22.0 * s + pw * 0.58, py + 38.0 * s, 13.0 * s, rpg_c("ink"), num_str(hp) + "/" + num_str(mhp))
+        g_rect(px + 16.0 * s, py + 56.0 * s, pw * 0.58, 6.0 * s, rpg_c("paper2"))
+        g_rect(px + 16.0 * s, py + 56.0 * s, pw * 0.58 * clampf(rpg_pm(id, "br") / max(1.0, rpg_stat(id, "breath")), 0.0, 1.0), 6.0 * s, rpg_c("br"))
+        g_text(px + 22.0 * s + pw * 0.58, py + 52.0 * s, 12.0 * s, rpg_c("br"), num_str(rpg_pm(id, "br")) + " br")
+        bind k = k + 1.0
+    }
+}
+fn bat_opt_label(m, o) {
+    if m == "notes" { return rpg_note_name(o) + "  (" + rpg_note_phase(o) + ")" }
+    if m == "arts" { return rpg_t("skills", o, "name") + "  " + rpg_t("skills", o, "cost") + " br" }
+    if m == "items" { return rpg_t("items", o, "name") + "  x" + num_str(rpg_inv(o)) }
+    if m == "ally" { return rpg_t("party", o, "name") + "  " + num_str(rpg_pm(o, "hp")) + "/" + num_str(rpg_stat(o, "hp")) }
+    return o
+}
+fn bat_draw_menu(x, y, w, h, s) {
+    bind m = st_get("rb_menu", "main")
+    if m == "target" || m == "none" {
+        if m == "target" { g_text_c(x + w * 0.5, y + h * 0.84 - 60.0 * s, 16.0 * s, rpg_c("paper"), "choose a target  (left / right, confirm)") }
+        return 0.0
+    }
+    bind opts = bat_menu_opts()
+    bind mw = 250.0 * s
+    bind mh = max(1.0, len(opts)) * 34.0 * s + 26.0 * s
+    bind mx = x + 20.0 * s
+    bind my = y + h - 96.0 * s - mh
+    rpg_panel(mx, my, mw, mh, 1.0)
+    if len(opts) < 0.5 { g_text(mx + 20.0 * s, my + 16.0 * s, 16.0 * s, rpg_c("ink2"), "(nothing)") }
+    bind i = 0.0
+    while i < len(opts) {
+        bind ry = my + 13.0 * s + i * 34.0 * s
+        bind o = list_get(opts, i)
+        if i == st_get("rb_sel", 0.0) {
+            g_rrect_a(mx + 8.0 * s, ry, mw - 16.0 * s, 32.0 * s, 6.0 * s, rpg_c("red"), 0.15)
+            g_disc(mx + 22.0 * s, ry + 16.0 * s, 5.0 * s, rpg_c("red"))
+        }
+        bind c = rpg_c("ink")
+        if m == "notes" { g_disc(mx + mw - 30.0 * s, ry + 16.0 * s, 8.0 * s, rpg_note_col(o)) }
+        g_text(mx + 36.0 * s, ry + 7.0 * s, 17.0 * s, c, bat_opt_label(m, o))
+        bind i = i + 1.0
+    }
+    # a hint for the selected entry
+    bind hint = ""
+    bind o = ""
+    if len(opts) > 0.5 { bind o = list_get(opts, clampf(st_get("rb_sel", 0.0), 0.0, len(opts) - 1.0)) }
+    if m == "arts" { bind hint = rpg_t("skills", o, "desc") }
+    if m == "items" { bind hint = rpg_t("items", o, "desc") }
+    if m == "notes" { bind hint = "3 breath to play a note that is not your own" }
+    if m == "main" {
+        if o == "Strike" { bind hint = "Strike with your own note: " + rpg_note_name(rpg_pm_s(bat_actor(), "note")) }
+        if o == "Silence" { bind hint = "Rest a beat: breath back, guard up, the next action resonates" }
+        if o == "Notes" { bind hint = "Play another note you know (own note = Sympathy stun, generating = x1.5)" }
+    }
+    if hint != "" { g_text(mx, my - 24.0 * s, 15.0 * s, rpg_c("paper"), hint) }
+    return 0.0
+}
+fn bat_draw_results(x, y, w, h, s) {
+    bind lines = st_get("rb_result", [])
+    bind bw = 560.0 * s
+    bind bh = 90.0 * s + len(lines) * 30.0 * s
+    bind bx = x + (w - bw) * 0.5
+    bind by = y + h * 0.3
+    rpg_panel(bx, by, bw, bh, 1.0)
+    g_text_c(bx + bw * 0.5, by + 18.0 * s, 28.0 * s, rpg_c("red"), "Victory")
+    bind i = 0.0
+    while i < len(lines) {
+        g_text_c(bx + bw * 0.5, by + 64.0 * s + i * 30.0 * s, 18.0 * s, rpg_c("ink"), list_get(lines, i))
+        bind i = i + 1.0
+    }
+}
+fn bat_draw_lose(x, y, w, h, s) {
+    bind a = clampf(st_get("rb_pt", 0.0) / 1.2, 0.0, 0.85)
+    g_rect_a(x, y, w, h, rpg_c("ink"), a)
+    g_text_c(x + w * 0.5, y + h * 0.34, 40.0 * s, rpg_c("paper"), "The silence takes you...")
+    if st_get("rb_pt", 0.0) > 1.5 {
+        bind opts = ["Try again", "Return to the title"]
+        bind i = 0.0
+        while i < 2.0 {
+            bind c = sel(i == st_get("rb_sel", 0.0), rpg_c("gold"), rpg_c("paper2"))
+            g_text_c(x + w * 0.5, y + h * 0.5 + i * 40.0 * s, 22.0 * s, c, list_get(opts, i))
+            bind i = i + 1.0
+        }
+    }
+}

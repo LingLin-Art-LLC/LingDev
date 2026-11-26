@@ -1,0 +1,595 @@
+# rt_arena_world.ling - the 3-D world of the "arena" mode: units (fighters and monsters), the floor and walls
+# of the scene, movement relative to the camera, and the elastic orbit camera.
+#
+# Coordinates: y is down (the floor is y = 0, up is negative), facing is an angle `yaw` with the direction
+# (sin yaw, cos yaw) in x / z - the same convention as the camera, so "behind the player" is the player's yaw.
+#
+# Scene boxes (tag): ""/ground/plat/wall  solid: stand on the top, bump into the sides (steps under 0.4 climb)
+#                    deco                  drawn only
+# Nodes with these tags are read by the mode and hidden from the normal drawing:
+#   spawn [name P1 / P2]                   where the fighters start
+#   mon   [monster=id count=3 radius=4]    a monster camp on the field (respawns after a while)
+#   npc   [role=job|gate|save talk=...]    someone to talk to on the field (E / A near them)
+# Scene ex keys: screen=fight|field|title  stage=<id>  bgm=  backdrop=  killy= (fall-out depth)  ring=r (round arena)
+
+fn arn_grav() { return 34.0 }
+fn arn_unit_n() { return st_get("arn_un", 2.0) }
+fn arn_alive(u) { return fg(u, "on") > 0.5 && fgs(u, "st") != "dead" && fgs(u, "st") != "out" }
+fn arn_is_fighter(u) { return u < 1.5 }
+
+# ── scene ────────────────────────────────────────────────────────────────────
+fn arn_world_collect() {
+    st_lclear("abx_x0")
+    st_lclear("abx_x1")
+    st_lclear("abx_z0")
+    st_lclear("abx_z1")
+    st_lclear("abx_top")
+    st_lclear("abx_bot")
+    bind n = nd_count()
+    bind i = 0.0
+    while i < n {
+        bind tag = nd_get(i, "tag")
+        bind k = nd_get(i, "kind")
+        if (k == "box" || k == "cylinder") && nd_get(i, "vis") > 0.5 && (tag == "" || tag == "ground" || tag == "plat" || tag == "wall") {
+            bind wp = nd_world_pos(i)
+            bind x = list_get(wp, 0)
+            bind y = list_get(wp, 1)
+            bind z = list_get(wp, 2)
+            st_lpush("abx_x0", x - nd_get(i, "sx"))
+            st_lpush("abx_x1", x + nd_get(i, "sx"))
+            st_lpush("abx_z0", z - nd_get(i, "sz"))
+            st_lpush("abx_z1", z + nd_get(i, "sz"))
+            st_lpush("abx_top", y - nd_get(i, "sy"))
+            st_lpush("abx_bot", y + nd_get(i, "sy"))
+        }
+        bind i = i + 1.0
+    }
+    # decoration the camera should not pass through either (tree crowns, mushrooms, banners)
+    st_lclear("acm_x0")
+    st_lclear("acm_x1")
+    st_lclear("acm_z0")
+    st_lclear("acm_z1")
+    st_lclear("acm_top")
+    st_lclear("acm_bot")
+    bind i = 0.0
+    while i < n {
+        if nd_get(i, "tag") == "deco" && nd_get(i, "vis") > 0.5 && nd_get(i, "sx") > 0.3 {
+            bind wp = nd_world_pos(i)
+            st_lpush("acm_x0", list_get(wp, 0) - nd_get(i, "sx"))
+            st_lpush("acm_x1", list_get(wp, 0) + nd_get(i, "sx"))
+            st_lpush("acm_z0", list_get(wp, 2) - nd_get(i, "sz"))
+            st_lpush("acm_z1", list_get(wp, 2) + nd_get(i, "sz"))
+            st_lpush("acm_top", list_get(wp, 1) - nd_get(i, "sy"))
+            st_lpush("acm_bot", list_get(wp, 1) + nd_get(i, "sy"))
+        }
+        bind i = i + 1.0
+    }
+    st_set("arn_killy", to_number(sc_ex("killy", "14")))
+}
+fn arn_spawn_pos(name, dx, dz) {
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "name") == name {
+            bind wp = nd_world_pos(i)
+            return [list_get(wp, 0), list_get(wp, 1), list_get(wp, 2), nd_get(i, "ry")]
+        }
+        bind i = i + 1.0
+    }
+    return [dx, 0.0 - 2.0, dz, 0.0]
+}
+# the highest floor under (x, z) that feet at y can stand on; 99 when there is none
+fn arn_floor_at(x, z, y) {
+    bind best = 99.0
+    bind i = 0.0
+    bind n = st_llen("abx_x0")
+    while i < n {
+        if x >= st_lget("abx_x0", i) && x <= st_lget("abx_x1", i) && z >= st_lget("abx_z0", i) && z <= st_lget("abx_z1", i) {
+            bind top = st_lget("abx_top", i)
+            if top >= y - 0.42 && top < best { bind best = top }
+        }
+        bind i = i + 1.0
+    }
+    return best
+}
+# push a circle (radius r, feet y, height h) out of the walls; returns [x, z]
+fn arn_walls(x, z, y, r, h) {
+    bind i = 0.0
+    bind n = st_llen("abx_x0")
+    while i < n {
+        bind top = st_lget("abx_top", i)
+        bind bot = st_lget("abx_bot", i)
+        # only boxes that rise above a step and overlap the body's height
+        if top < y - 0.42 && bot > y - h {
+            bind x0 = st_lget("abx_x0", i) - r
+            bind x1 = st_lget("abx_x1", i) + r
+            bind z0 = st_lget("abx_z0", i) - r
+            bind z1 = st_lget("abx_z1", i) + r
+            if x > x0 && x < x1 && z > z0 && z < z1 {
+                bind px = min(x - x0, x1 - x)
+                bind pz = min(z - z0, z1 - z)
+                if px < pz { bind x = sel(x - x0 < x1 - x, x0, x1) } else { bind z = sel(z - z0 < z1 - z, z0, z1) }
+            }
+        }
+        bind i = i + 1.0
+    }
+    return [x, z]
+}
+
+# ── units ────────────────────────────────────────────────────────────────────
+# common fields of fighters and monsters
+fn arn_unit_base(u, x, y, z, yaw) {
+    fs(u, "on", 1.0)
+    fs(u, "x", x)
+    fs(u, "y", y)
+    fs(u, "z", z)
+    fs(u, "vx", 0.0)
+    fs(u, "vy", 0.0)
+    fs(u, "vz", 0.0)
+    fs(u, "yaw", yaw)
+    fs(u, "ground", 0.0)
+    fs(u, "st", "idle")
+    fs(u, "stt", 0.0)
+    fs(u, "move", "")
+    fs(u, "stun", 0.0)
+    fs(u, "hs", 0.0)
+    fs(u, "inv", 0.0)
+    fs(u, "eff", "")
+    fs(u, "efft", 0.0)
+    fs(u, "bufft", 0.0)
+    fs(u, "buffp", 1.0)
+    fs(u, "combo", 0.0)
+    fs(u, "cdmg", 0.0)
+    fs(u, "flash", 0.0)
+    fs(u, "anim", "idle")
+    fs(u, "animt", 0.0)
+    fs(u, "down", 0.0)
+    fs(u, "guard_t", 9.0)
+    fs(u, "shield", 100.0)
+    fs(u, "trail_n", 0.0)
+    fs(u, "lock", 0.0 - 1.0)
+}
+# the two fighters: arn_pN_id / _dev / _cpu / _jp / _lv are set by the menus
+fn arn_fighter_init(u) {
+    bind pre = sel(u < 0.5, "arn_p0_", "arn_p1_")
+    if st_get(pre + "id", "") == "" { fs(u, "on", 0.0)  return 0.0 }
+    bind id = st_get(pre + "id", "vagrant")
+    bind sp = arn_spawn_pos(sel(u < 0.5, "P1", "P2"), sel(u < 0.5, 0.0 - 4.0, 4.0), 0.0)
+    arn_unit_base(u, list_get(sp, 0), list_get(sp, 1), list_get(sp, 2), list_get(sp, 3))
+    fs(u, "kind", "fighter")
+    fs(u, "team", sel(u < 0.5, 0.0, sel(st_get("arn_coop", 0.0) > 0.5, 0.0, 1.0)))
+    fs(u, "id", id)
+    fs(u, "dev", st_get(pre + "dev", "kb"))
+    fs(u, "cpu", st_get(pre + "cpu", 0.0))
+    # testing: --arena "autoplay:6" puts player 1 on the CPU everywhere
+    if u < 0.5 && st_get("arn_test_cpu", 0.0) > 0.5 { fs(u, "cpu", st_get("arn_test_cpu", 0.0)) }
+    fs(u, "voice", arn_voice(id))
+    bind w = arn_t("fighters", id, "weapon")
+    fs(u, "weapon", w)
+    fs(u, "wclass", arn_t("weapons", w, "class"))
+    fs(u, "mat", sel(l_has(["knight", "templar"], id), "armor", sel(id == "rainbo", "ether", "flesh")))
+    fs(u, "size", 2.6)
+    fs(u, "rad", 0.45)
+    fs(u, "height", 2.2)
+    bind hp = arn_tn("fighters", id, "hp")
+    bind pow = arn_tn("fighters", id, "pow")
+    bind def = arn_tn("fighters", id, "def")
+    bind spd = arn_tn("fighters", id, "spd")
+    bind crit = 0.05
+    bind intk = 1.0
+    bind meterk = 1.0
+    bind lv = st_get(pre + "lv", 0.0)
+    if st_get(pre + "jp", 0.0) > 0.5 {
+        # the Job Path warrior (GDD 6.2): STR power, STA health and defence, DEX speed and crits, INT specials and meter
+        bind lv = arn_prof("jp.lv", 1.0)
+        bind hp = hp * (1.0 + arn_prof("jp.sta", 0.0) * 0.02)
+        bind def = def * (1.0 + arn_prof("jp.sta", 0.0) * 0.008)
+        bind pow = pow * (1.0 + arn_prof("jp.str", 0.0) * 0.015)
+        bind spd = spd * (1.0 + arn_prof("jp.dex", 0.0) * 0.006)
+        bind crit = crit + arn_prof("jp.dex", 0.0) * 0.004
+        bind intk = 1.0 + arn_prof("jp.int", 0.0) * 0.02
+        bind meterk = 1.0 + arn_prof("jp.int", 0.0) * 0.01
+    }
+    if lv > 0.0 {
+        bind hp = hp * (1.0 + lv * 0.012)
+        bind pow = pow * (1.0 + lv * 0.01)
+    }
+    fs(u, "lv", lv)
+    fs(u, "hpmax", floor(hp))
+    fs(u, "hp", floor(hp))
+    fs(u, "red", floor(hp))
+    fs(u, "pct", 0.0)
+    fs(u, "pow", pow)
+    fs(u, "def", def)
+    fs(u, "spd", spd)
+    fs(u, "jumpv", arn_tn("fighters", id, "jump"))
+    fs(u, "weight", arn_tn("fighters", id, "weight"))
+    fs(u, "crit", crit)
+    fs(u, "intk", intk)
+    fs(u, "meterk", meterk)
+    fs(u, "meter", 0.0)
+    fs(u, "wins", 0.0)
+    fs(u, "stocks", arn_prof("stocks", 3.0))
+    fs(u, "cd_n", 0.0)
+    fs(u, "cd_s", 0.0)
+    fs(u, "cd_u", 0.0)
+    fs(u, "cd_d", 0.0)
+    fs(u, "jumps", 1.0)
+    return 0.0
+}
+fn arn_monster_spawn(id, x, z, home) {
+    bind u = arn_unit_n()
+    # reuse a dead slot
+    bind k = 2.0
+    while k < arn_unit_n() {
+        if fg(k, "on") < 0.5 { bind u = k  bind k = 9999.0 }
+        bind k = k + 1.0
+    }
+    if u >= arn_unit_n() { st_set("arn_un", u + 1.0) }
+    bind fy = arn_floor_at(x, z, 0.0 - 30.0)
+    if fy > 50.0 { bind fy = 0.0 }
+    arn_unit_base(u, x, fy, z, rand() * 6.283)
+    fs(u, "kind", "monster")
+    fs(u, "team", 1.0)
+    fs(u, "id", id)
+    fs(u, "home", home)
+    fs(u, "hx", x)
+    fs(u, "hz", z)
+    bind lv = max(1.0, st_get("arn_field_lv", 1.0))
+    bind hp = arn_tn("monsters", id, "hp") * (1.0 + lv * 0.06)
+    fs(u, "hpmax", floor(hp))
+    fs(u, "hp", floor(hp))
+    fs(u, "red", floor(hp))
+    fs(u, "pow", arn_tn("monsters", id, "pow") / 30.0 * (1.0 + lv * 0.05))
+    fs(u, "def", arn_tn("monsters", id, "def"))
+    fs(u, "spd", arn_tn("monsters", id, "spd"))
+    fs(u, "mat", arn_t("monsters", id, "mat"))
+    fs(u, "size", arn_tn("monsters", id, "size"))
+    fs(u, "rad", arn_tn("monsters", id, "size") * 0.24)
+    fs(u, "height", arn_tn("monsters", id, "size") * 0.8)
+    fs(u, "weight", 0.6 + arn_tn("monsters", id, "size") * 0.2)
+    fs(u, "crit", 0.0)
+    fs(u, "intk", 1.0)
+    fs(u, "meterk", 0.0)
+    fs(u, "voice", "")
+    fs(u, "weapon", "")
+    fs(u, "wclass", sel(arn_t("monsters", id, "attack") == "fire", "magic", "blunt"))
+    fs(u, "ai_t", rand() * 2.0)
+    fs(u, "aggro", 0.0)
+    return u
+}
+# monster camps of the field: "mon" nodes, refilled 25 s after the last of a camp falls
+fn arn_camps_init() {
+    st_lclear("acp_n")
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "tag") == "mon" {
+            st_lpush("acp_n", i)
+            st_set("acp.t." + num_str(i), 0.0)
+            arn_camp_fill(i)
+        }
+        bind i = i + 1.0
+    }
+}
+fn arn_camp_fill(i) {
+    bind id = nd_ex(i, "monster", "mossling")
+    bind cnt = to_number(nd_ex(i, "count", "3"))
+    bind r = to_number(nd_ex(i, "radius", "3"))
+    bind k = 0.0
+    while k < cnt {
+        bind a = k / max(1.0, cnt) * 6.283 + rand()
+        arn_monster_spawn(id, nd_get(i, "px") + sin(a) * r * rand(), nd_get(i, "pz") + cos(a) * r * rand(), i)
+        bind k = k + 1.0
+    }
+}
+fn arn_camps_tick(dt) {
+    bind c = 0.0
+    while c < st_llen("acp_n") {
+        bind i = st_lget("acp_n", c)
+        bind alive = 0.0
+        bind u = 2.0
+        while u < arn_unit_n() {
+            if fg(u, "on") > 0.5 && fg(u, "home") == i { bind alive = alive + 1.0 }
+            bind u = u + 1.0
+        }
+        if alive < 0.5 {
+            bind key = "acp.t." + num_str(i)
+            st_set(key, st_get(key, 0.0) + dt)
+            if st_get(key, 0.0) > to_number(nd_ex(i, "respawn", "25")) {
+                st_set(key, 0.0)
+                arn_camp_fill(i)
+            }
+        }
+        bind c = c + 1.0
+    }
+}
+
+# ── movement ─────────────────────────────────────────────────────────────────
+fn arn_dir_x(yaw) { return sin(yaw) }
+fn arn_dir_z(yaw) { return cos(yaw) }
+fn arn_yaw_to(u, x, z) { return atan2(x - fg(u, "x"), z - fg(u, "z")) }
+fn arn_angdiff(a, b) {
+    bind d = a - b
+    while d > 3.14159 { bind d = d - 6.28318 }
+    while d < 0.0 - 3.14159 { bind d = d + 6.28318 }
+    return d
+}
+fn arn_turn_to(u, yaw, rate, dt) {
+    bind d = arn_angdiff(yaw, fg(u, "yaw"))
+    bind step = rate * dt
+    if abs(d) <= step { fs(u, "yaw", yaw) } else { fs(u, "yaw", fg(u, "yaw") + sel(d > 0.0, step, 0.0 - step)) }
+}
+fn arn_dist(a, b) {
+    bind dx = fg(b, "x") - fg(a, "x")
+    bind dz = fg(b, "z") - fg(a, "z")
+    return sqrt(dx * dx + dz * dz)
+}
+# the stick as a world direction, relative to the camera: [x, z, amount]
+fn arn_world_dir(dx, dy) {
+    bind yaw = st_get("arn_cam_yaw", 0.0)
+    bind fx = sin(yaw)
+    bind fz = cos(yaw)
+    bind rx = cos(yaw)
+    bind rz = 0.0 - sin(yaw)
+    bind wx = rx * dx - fx * dy
+    bind wz = rz * dx - fz * dy
+    bind m = sqrt(wx * wx + wz * wz)
+    if m < 0.001 { return [0.0, 0.0, 0.0] }
+    return [wx / m, wz / m, min(1.0, m)]
+}
+# gravity, floors, walls; fr = ground friction per second
+fn arn_physics(u, dt, fr) {
+    bind x = fg(u, "x")
+    bind y = fg(u, "y")
+    bind z = fg(u, "z")
+    bind vx = fg(u, "vx")
+    bind vy = fg(u, "vy")
+    bind vz = fg(u, "vz")
+    bind gr = fg(u, "ground") > 0.5
+    if fr > 0.0 && gr {
+        bind k = max(0.0, 1.0 - fr * dt)
+        bind vx = vx * k
+        bind vz = vz * k
+    }
+    bind vy = min(30.0, vy + arn_grav() * dt * sel(fg(u, "float") > 0.5, 0.0, 1.0))
+    bind nx = x + vx * dt
+    bind nz = z + vz * dt
+    bind w = arn_walls(nx, nz, y, fg(u, "rad"), fg(u, "height"))
+    bind nx = list_get(w, 0)
+    bind nz = list_get(w, 1)
+    # a ledge stops a fighter who walks, dashes or lunges to the edge of a versus arena; only a blow carries
+    # you off it (ring-outs come from knockback, not from slipping)
+    bind st = fgs(u, "st")
+    if gr && arn_scr() == "fight" && st != "stun" && st != "ko" && st != "grabbed" && st != "dizzy" {
+        if arn_floor_at(nx, nz, y) > 50.0 {
+            bind nx = x
+            bind nz = z
+            bind vx = 0.0
+            bind vz = 0.0
+        }
+    }
+    bind ny = y + vy * dt
+    bind fl = arn_floor_at(nx, nz, y)
+    bind landed = false
+    if fl < 50.0 && vy >= 0.0 && ny >= fl {
+        bind ny = fl
+        bind vy = 0.0
+        bind landed = true
+    }
+    if landed && !gr {
+        fs(u, "jumps", 1.0)
+        fs(u, "airdodge", 1.0)
+        if fgs(u, "st") == "jump" { arn_set_st(u, "idle") }
+        if fg(u, "down") > 0.5 && fgs(u, "st") == "stun" {
+            arn_sfx_p("land", 0.7, 0.8)
+            arn_puff(nx, ny, nz, 8.0)
+            fs(u, "stun", max(fg(u, "stun"), 0.5))
+        }
+    }
+    fs(u, "ground", sel(landed, 1.0, 0.0))
+    fs(u, "x", nx)
+    fs(u, "y", ny)
+    fs(u, "z", nz)
+    fs(u, "vx", vx)
+    fs(u, "vy", vy)
+    fs(u, "vz", vz)
+    return 0.0
+}
+fn arn_set_st(u, s) {
+    if fgs(u, "st") != s {
+        fs(u, "st", s)
+        fs(u, "stt", 0.0)
+    }
+}
+# bodies don't overlap
+fn arn_separate() {
+    bind n = arn_unit_n()
+    bind a = 0.0
+    while a < n {
+        if arn_alive(a) {
+            bind b = a + 1.0
+            while b < n {
+                if arn_alive(b) && fgs(a, "st") != "grabbed" && fgs(b, "st") != "grabbed" {
+                    bind dx = fg(b, "x") - fg(a, "x")
+                    bind dz = fg(b, "z") - fg(a, "z")
+                    bind d = sqrt(dx * dx + dz * dz)
+                    bind rr = fg(a, "rad") + fg(b, "rad")
+                    if d < rr && abs(fg(a, "y") - fg(b, "y")) < 1.8 {
+                        if d < 0.001 { bind dx = 1.0  bind dz = 0.0  bind d = 1.0 }
+                        bind push = (rr - d) * 0.5
+                        bind wa = sel(fg(a, "weight") > 2.0, 0.2, 1.0)
+                        bind wb = sel(fg(b, "weight") > 2.0, 0.2, 1.0)
+                        fs(a, "x", fg(a, "x") - dx / d * push * wa)
+                        fs(a, "z", fg(a, "z") - dz / d * push * wa)
+                        fs(b, "x", fg(b, "x") + dx / d * push * wb)
+                        fs(b, "z", fg(b, "z") + dz / d * push * wb)
+                    }
+                }
+                bind b = b + 1.0
+            }
+        }
+        bind a = a + 1.0
+    }
+}
+# the nearest living enemy of u within `range` (and, if cone > 0, within that angle of its facing)
+fn arn_nearest_foe(u, range, cone) {
+    bind best = 0.0 - 1.0
+    bind bd = range
+    bind n = arn_unit_n()
+    bind v = 0.0
+    while v < n {
+        if v != u && arn_alive(v) && fg(v, "team") != fg(u, "team") {
+            bind d = arn_dist(u, v)
+            bind ok = d < bd
+            if ok && cone > 0.0 { bind ok = abs(arn_angdiff(arn_yaw_to(u, fg(v, "x"), fg(v, "z")), fg(u, "yaw"))) < cone }
+            if ok { bind bd = d  bind best = v }
+        }
+        bind v = v + 1.0
+    }
+    return best
+}
+
+# ── camera: an elastic orbit around the player (field) or framing both fighters (versus) ─
+# spring-damper on the target point and the distance (k 34, damping 8.5: it overshoots a little - the elasticity),
+# right stick / the arrow keys turn it, R3 / C recentres it behind the player, lock-on swings it behind you toward the foe
+fn arn_cam_spring(key, target, dt, k, c) {
+    bind p = st_get(key, target)
+    bind v = st_get(key + "_v", 0.0)
+    bind a = (target - p) * k - v * c
+    bind v = v + a * dt
+    bind p = p + v * dt
+    st_set(key, p)
+    st_set(key + "_v", v)
+    return p
+}
+fn arn_cam_snap(x, y, z, yaw) {
+    st_set("arn_cx", x)
+    st_set("arn_cy", y)
+    st_set("arn_cz", z)
+    st_set("arn_cx_v", 0.0)
+    st_set("arn_cy_v", 0.0)
+    st_set("arn_cz_v", 0.0)
+    st_set("arn_cam_yaw", yaw)
+    st_set("arn_cam_yaw_t", yaw)
+    st_set("arn_cam_pitch", 0.42)
+    st_set("arn_cdist", 11.0)
+}
+fn arn_camera(dt) {
+    bind dt = min(dt, 0.05)
+    bind p = 0.0
+    bind tx = fg(p, "x")
+    bind ty = fg(p, "y") - 1.5
+    bind tz = fg(p, "z")
+    bind dist = 8.5
+    bind yt = st_get("arn_cam_yaw_t", 0.0)
+    bind versus = arn_scr() == "fight" && fg(1.0, "on") > 0.5 && st_get("arn_coop", 0.0) < 0.5
+    # camera input from the first human's right stick (or the arrow keys)
+    bind dev = fgs(0.0, "dev")
+    bind rx = 0.0
+    bind ry = 0.0
+    if dev == "kb" || dev == "" {
+        if key_down("left") { bind rx = rx - 1.0 }
+        if key_down("right") { bind rx = rx + 1.0 }
+        if key_down("up") { bind ry = ry - 1.0 }
+        if key_down("down") { bind ry = ry + 1.0 }
+    } else if arn_dev_ok(dev) {
+        bind rx = plat_padx_rx(arn_pad_i(dev))
+        bind ry = plat_padx_ry(arn_pad_i(dev))
+        if abs(rx) < 0.2 { bind rx = 0.0 }
+        if abs(ry) < 0.2 { bind ry = 0.0 }
+    }
+    bind lock = fg(p, "lock")
+    if versus {
+        # both fighters in view: look across the line between them, a little off to the side
+        bind ax = fg(0.0, "x")
+        bind az = fg(0.0, "z")
+        bind bx = fg(1.0, "x")
+        bind bz = fg(1.0, "z")
+        # a fighter who is out (or falling away under the arena) is left out of the framing
+        if fgs(0.0, "st") == "out" || fg(0.0, "y") > 2.0 { bind ax = bx  bind az = bz }
+        if fgs(1.0, "st") == "out" || fg(1.0, "y") > 2.0 { bind bx = ax  bind bz = az }
+        bind tx = (ax + bx) * 0.5
+        bind tz = (az + bz) * 0.5
+        bind ty = min(0.0 - 0.6, (min(fg(0.0, "y"), 1.0) + min(fg(1.0, "y"), 1.0)) * 0.5 - 1.4)
+        bind sep = sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az))
+        bind dist = clampf(sep * 0.8 + 5.5, 7.5, 19.0)
+        # perpendicular to the line, on the side the camera already is (so it never flips), plus the stick's swing
+        bind line = atan2(bx - ax, bz - az)
+        bind c1 = line + 1.5708
+        bind c2 = line - 1.5708
+        bind cur = st_get("arn_cam_yaw", 0.0)
+        bind want = sel(abs(arn_angdiff(c1, cur)) < abs(arn_angdiff(c2, cur)), c1, c2)
+        st_set("arn_cam_off", clampf(st_get("arn_cam_off", 0.35) + rx * dt * 1.2, 0.0 - 1.2, 1.2))
+        if sep > 0.6 { bind yt = want + st_get("arn_cam_off", 0.35) }
+    } else if lock >= 0.0 && arn_alive(lock) {
+        bind yt = arn_yaw_to(p, fg(lock, "x"), fg(lock, "z"))
+        bind tx = (tx * 2.0 + fg(lock, "x")) / 3.0
+        bind tz = (tz * 2.0 + fg(lock, "z")) / 3.0
+        bind dist = 11.0 + min(6.0, arn_dist(p, lock) * 0.4)
+    } else {
+        bind yt = yt + rx * dt * 2.6
+        # drift behind a moving player after a second without camera input
+        if abs(rx) > 0.01 { st_set("arn_cam_idle", 0.0) } else { st_set("arn_cam_idle", st_get("arn_cam_idle", 0.0) + dt) }
+        bind sp = sqrt(fg(p, "vx") * fg(p, "vx") + fg(p, "vz") * fg(p, "vz"))
+        if st_get("arn_cam_idle", 0.0) > 1.0 && sp > 2.0 && fgs(p, "st") == "walk" { bind yt = yt + arn_angdiff(fg(p, "yaw"), yt) * min(1.0, dt * 0.7) }
+        if key_pressed("c") || (arn_dev_ok(dev) && plat_padx_pressed(arn_pad_i(dev), "r3")) { bind yt = fg(p, "yaw") }
+    }
+    st_set("arn_cam_pitch", clampf(st_get("arn_cam_pitch", 0.42) + ry * dt * 1.4, 0.12, 1.05))
+    if versus { st_set("arn_cam_pitch", st_get("arn_cam_pitch", 0.42) + (0.3 - st_get("arn_cam_pitch", 0.42)) * min(1.0, dt * 2.0)) }
+    st_set("arn_cam_yaw_t", yt)
+    # the yaw follows its target on a spring of its own (wrapped)
+    bind cy = st_get("arn_cam_yaw", yt)
+    bind d = arn_angdiff(yt, cy)
+    bind yv = st_get("arn_cam_yaw_v", 0.0)
+    bind yv = yv + (d * 30.0 - yv * 9.0) * dt
+    st_set("arn_cam_yaw_v", yv)
+    st_set("arn_cam_yaw", cy + yv * dt)
+    bind cx = arn_cam_spring("arn_cx", tx, dt, 34.0, 8.5)
+    bind cyy = arn_cam_spring("arn_cy", ty, dt, 34.0, 8.5)
+    bind cz = arn_cam_spring("arn_cz", tz, dt, 34.0, 8.5)
+    bind cd = arn_cam_spring("arn_cdist", dist, dt, 20.0, 7.0)
+    # shake
+    bind sh = st_get("arn_shake", 0.0)
+    st_set("arn_shake", max(0.0, sh - dt * 2.5))
+    bind t = st_get("game_t", 0.0)
+    bind zoom = 1.0
+    if st_get("arn_freeze", 0.0) > 0.0 { bind zoom = 0.7 }
+    bind cd = arn_cam_clear(cx, cyy, cz, st_get("arn_cam_yaw", 0.0), st_get("arn_cam_pitch", 0.42), cd * zoom)
+    cam_orbit(cx + sin(t * 71.0) * sh * 0.3, cyy + cos(t * 53.0) * sh * 0.25, cz, st_get("arn_cam_yaw", 0.0), st_get("arn_cam_pitch", 0.42), cd, 2.0)
+    plat_listener(cos(cam_yaw()), 0.0 - sin(cam_yaw()), 1.0, 0.0)
+    return 0.0
+}
+fn arn_shake(a) { st_set("arn_shake", max(st_get("arn_shake", 0.0), a)) }
+
+# camera collision: walk from the target toward the eye and stop short of the first wall in the way
+# (the pulled-in distance eases back out, so the camera doesn't snap)
+fn arn_cam_clear(tx, ty, tz, yaw, pitch, dist) {
+    bind fx = sin(yaw) * cos(pitch)
+    bind fy = sin(pitch)
+    bind fz = cos(yaw) * cos(pitch)
+    bind best = dist
+    bind n = st_llen("abx_x0")
+    bind k = 1.0
+    while k <= 8.0 {
+        bind d = dist * k / 8.0
+        bind px = tx - fx * d
+        bind py = ty - fy * d
+        bind pz = tz - fz * d
+        if arn_cam_hit("abx", n, px, py, pz) || arn_cam_hit("acm", st_llen("acm_x0"), px, py, pz) {
+            bind best = max(2.5, dist * (k - 1.0) / 8.0)
+            bind k = 99.0
+        }
+        bind k = k + 1.0
+    }
+    bind cur = st_get("arn_cam_clear", dist)
+    bind cur = sel(best < cur, best, cur + (best - cur) * min(1.0, game_dt() * 3.0))
+    st_set("arn_cam_clear", cur)
+    return cur
+}
+fn arn_cam_hit(pre, n, px, py, pz) {
+    bind i = 0.0
+    while i < n {
+        if py > st_lget(pre + "_top", i) - 0.3 && py < st_lget(pre + "_bot", i) && px > st_lget(pre + "_x0", i) - 0.4 && px < st_lget(pre + "_x1", i) + 0.4 && pz > st_lget(pre + "_z0", i) - 0.4 && pz < st_lget(pre + "_z1", i) + 0.4 { return true }
+        bind i = i + 1.0
+    }
+    return false
+}

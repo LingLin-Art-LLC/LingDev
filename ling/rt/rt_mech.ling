@@ -1,0 +1,426 @@
+# rt_mech.ling - LingMecha: the "mecha" mode. Scene ex keys:
+#   mode=mecha                          turns the mode on
+#   screen=title | fight                the menus (title scene) or a duel arena
+#   stage=<id>  arena=<radius>  sky=<r,g,b;r,g,b>  sun=<r,g,b>    an arena's look (see rt_mech_draw.ling)
+# Units 0 and 1 are the two frames; 10+ are menu previews. Fight phases: intro, fight, ko, result, end.
+
+fn mch_skip_tag(tag) { return mch_on() && l_has(["spawn", "player"], tag) }
+fn mch_covers_view() { return false }
+
+# ── enter / leave ─────────────────────────────────────────────────────────────
+fn mch_enter() {
+    st_set("mch_on", 1.0)
+    mch_tbl_load_all()
+    mch_profile_load()
+    st_set("mch_scr", sc_ex("screen", "title"))
+    st_set("mch_ov", "")
+    st_set("mch_fade", 1.0)
+    st_set("mch_fade_to", "")
+    st_set("mch_freeze", 0.0)
+    st_set("mch_slowmo", 0.0)
+    st_set("mch_banner", "")
+    st_set("rpg_music_vol", mch_prof("music", 0.7))
+    mch_proj_clear()
+    mch_world_collect()
+    mch_cam_snap()
+    if mch_scr() == "title" { mch_ui_enter() }
+    if mch_scr() == "fight" { mch_fight_begin() }
+    # testing: --mecha "actions" once after the first scene loads
+    bind args = plat_args()
+    bind ai = l_index(args, "--mecha")
+    if ai >= 0.0 && ai + 1.0 < len(args) && st_get("mch_test_done", 0.0) < 0.5 {
+        st_set("mch_test_done", 1.0)
+        mch_test_do(list_get(args, ai + 1.0))
+    }
+}
+fn mch_exit() {
+    if st_get("mch_on", 0.0) > 0.5 { st_set("mch_on", 0.0) }
+}
+fn mch_goto(path) {
+    st_set("mch_fade_to", path)
+}
+
+# ── the frame ─────────────────────────────────────────────────────────────────
+fn mch_update(dt) {
+    bind dt = min(dt, 0.05)
+    rpg_music_tick()
+    mch_rumble_tick(dt)
+    st_set("mch_auto_fire", 0.0)
+    if st_get("mch_auto", 0.0) > 0.5 {
+        st_set("mch_auto_t", st_get("mch_auto_t", 0.0) + dt)
+        if st_get("mch_auto_t", 0.0) > 0.45 { st_set("mch_auto_t", 0.0) st_set("mch_auto_fire", 1.0) }
+    }
+    if st_get("mch_fade_to", "") != "" {
+        st_set("mch_fade", min(1.0, st_get("mch_fade", 0.0) + dt * 3.0))
+        if st_get("mch_fade", 0.0) >= 1.0 {
+            bind to = st_get("mch_fade_to", "")
+            st_set("mch_fade_to", "")
+            game_goto(to)
+        }
+        return 0.0
+    }
+    st_set("mch_fade", max(0.0, st_get("mch_fade", 0.0) - dt * 2.5))
+    st_set("mch_banner_t", st_get("mch_banner_t", 0.0) + dt)
+    bind k = 0.0
+    while k < 2.0 {
+        bind key = "mch_ubanner_t." + num_str(k)
+        if st_get(key, 0.0) > 0.0 { st_set(key, st_get(key, 0.0) - dt) }
+        bind k = k + 1.0
+    }
+    if mch_scr() == "title" {
+        mch_ui_update(dt)
+        mch_camera(dt)
+        return 0.0
+    }
+    if st_get("mch_ov", "") != "" {
+        mch_ov_update(dt)
+        mch_camera(dt)
+        return 0.0
+    }
+    if mch_any("start") != "" || key_pressed("escape") && st_get("game_embedded", 0.0) < 0.5 {
+        if st_get("mch_phase", "") != "intro" { mch_pause_open() return 0.0 }
+    }
+    mch_fight_update(dt)
+}
+
+# ── a match ───────────────────────────────────────────────────────────────────
+fn mch_spawns() {
+    bind out = list_new()
+    bind i = 0.0
+    while i < nd_count() {
+        if nd_get(i, "kind") == "spawn" {
+            bind wp = nd_world_pos(i)
+            bind out = list_push(out, [list_get(wp, 0), list_get(wp, 2), nd_get(i, "ry")])
+        }
+        bind i = i + 1.0
+    }
+    if len(out) < 1.5 { bind out = [[0.0, 0.0 - 20.0, 0.0], [0.0, 20.0, 3.14159]] }
+    return out
+}
+fn mch_fight_begin() {
+    st_set("mch_round", 1.0)
+    st_set("mch_wins0", 0.0)
+    st_set("mch_wins1", 0.0)
+    if st_get("mch_p0_id", "") == "" {
+        st_set("mch_p0_id", "sol") st_set("mch_p0_dev", "kb") st_set("mch_p0_cpu", 0.0)
+        st_set("mch_p1_id", "petal") st_set("mch_p1_dev", "cpu") st_set("mch_p1_cpu", mch_prof("cpu", 4.0))
+        st_set("mch_mode", "versus")
+    }
+    # camera: behind player 1, or a shared duel view when two people play / nobody does
+    bind human0 = st_get("mch_p0_dev", "kb") != "cpu"
+    bind human1 = st_get("mch_p1_dev", "cpu") != "cpu"
+    st_set("mch_cam", sel(human0 && human1, "duel", sel(human0, "p0", sel(human1, "p1", "duel"))))
+    if mch_prof("cam", 0.0) > 0.5 && !(human0 && human1) { st_set("mch_cam", "duel") }
+    mch_music(sc_ex("bgm", "battle1"))
+    mch_round_begin()
+    if st_get("mch_brief_pending", 0.0) > 0.5 {
+        st_set("mch_brief_pending", 0.0)
+        mch_ov_open("brief")
+    }
+}
+fn mch_round_begin() {
+    bind sp = mch_spawns()
+    bind s0 = list_get(sp, 0)
+    bind s1 = list_get(sp, 1)
+    mch_unit_init(0.0, st_get("mch_p0_id", "sol"), st_get("mch_p0_dev", "kb"), st_get("mch_p0_cpu", 0.0), list_get(s0, 0), list_get(s0, 1), 0.0)
+    mch_unit_init(1.0, st_get("mch_p1_id", "petal"), st_get("mch_p1_dev", "cpu"), st_get("mch_p1_cpu", 4.0), list_get(s1, 0), list_get(s1, 1), 0.0)
+    ms(0.0, "yaw", mch_yaw_to(0.0, 1.0))
+    ms(1.0, "yaw", mch_yaw_to(1.0, 0.0))
+    mch_proj_clear()
+    st_set("mch_phase", "intro")
+    st_set("mch_pt", 0.0)
+    st_set("mch_timer", 99.0)
+    st_set("mch_freeze", 0.0)
+    st_set("mch_slowmo", 0.0)
+    st_set("mch_decoy_fool.0", 0.0)
+    st_set("mch_decoy_fool.1", 0.0)
+    mch_cam_snap()
+    # round 1 opens with the pilots' call-outs over the VS card
+    st_set("mch_intro_off", sel(st_get("mch_round", 1.0) < 1.5, 3.2, 0.0))
+    st_set("mch_said", 0.0)
+}
+fn mch_pilot(u, what) {
+    mch_vo(mgs(u, "id"), what, 2.0)
+}
+fn mch_fight_update(dt) {
+    bind phase = st_get("mch_phase", "")
+    bind pt = st_get("mch_pt", 0.0) + dt
+    st_set("mch_pt", pt)
+    if phase == "intro" {
+        bind io = st_get("mch_intro_off", 0.0)
+        bind said = st_get("mch_said", 0.0)
+        if io > 0.0 && said < 0.5 && pt > 0.15 { st_set("mch_said", 1.0) mch_pilot(0.0, "intro") }
+        if io > 0.0 && said < 1.5 && pt > 1.7 { st_set("mch_said", 2.0) mch_pilot(1.0, "intro") }
+        if said < 2.5 && pt > io {
+            st_set("mch_said", 3.0)
+            bind r = st_get("mch_round", 1.0)
+            bind final = st_get("mch_wins0", 0.0) > 0.5 && st_get("mch_wins1", 0.0) > 0.5
+            mch_banner(sel(final, "FINAL ROUND", "ROUND " + num_str(r)), 1.4)
+            mch_announce(sel(final, "final_round", "round" + num_str(min(3.0, r))))
+        }
+        bind pt = pt - io
+        if pt > 1.4 && st_get("mch_said_ready", 0.0) < 0.5 { st_set("mch_said_ready", 1.0) mch_banner("READY", 0.9) mch_announce("ready") }
+        if pt > 2.4 {
+            st_set("mch_said_ready", 0.0)
+            st_set("mch_phase", "fight")
+            st_set("mch_pt", 0.0)
+            mch_banner("ENGAGE!", 0.9)
+            mch_announce("engage")
+            mch_sfx("bell")
+        }
+        mch_sim(dt, false)
+        return 0.0
+    }
+    if phase == "fight" {
+        if st_get("mch_mode", "") != "training" {
+            st_set("mch_timer", max(0.0, st_get("mch_timer", 99.0) - dt))
+            if st_get("mch_timer", 0.0) <= 0.0 { mch_time_up() }
+        } else { mch_training_tick(dt) }
+        mch_sim(dt, true)
+        return 0.0
+    }
+    if phase == "ko" || phase == "timeup" {
+        mch_sim(dt, false)
+        if pt > 3.2 { mch_round_result() }
+        return 0.0
+    }
+    if phase == "result" {
+        if pt > 1.3 && st_get("mch_win_line", 0.0 - 1.0) >= 0.0 { mch_pilot(st_get("mch_win_line", 0.0), "win") st_set("mch_win_line", 0.0 - 1.0) }
+        mch_sim(dt, false)
+        if pt > 2.6 { mch_after_round() }
+        return 0.0
+    }
+    if phase == "end" {
+        mch_sim(dt, false)
+        if pt > 2.8 { mch_match_over() }
+    }
+}
+# one step of the world: input, CPU, movement, weapons, projectiles, particles, camera
+fn mch_sim(dt, play) {
+    bind fr = st_get("mch_freeze", 0.0)
+    if fr > 0.0 {
+        st_set("mch_freeze", fr - dt)
+        mch_camera(dt)
+        return 0.0
+    }
+    bind sdt = dt
+    if st_get("mch_slowmo", 0.0) > 0.0 {
+        st_set("mch_slowmo", st_get("mch_slowmo", 0.0) - dt)
+        bind sdt = dt * 0.35
+    }
+    bind u = 0.0
+    while u < 2.0 {
+        if play {
+            if mg(u, "cpu") > 0.5 { mch_ai(u, sdt) } else { mch_read_input(u) }
+        } else { mch_input_clear(u) }
+        bind u = u + 1.0
+    }
+    bind u = 0.0
+    while u < 2.0 {
+        mch_move(u, sdt)
+        if play { mch_weapons(u, sdt) }
+        mch_bits_step(u, sdt)
+        bind u = u + 1.0
+    }
+    mch_separate()
+    mch_proj_step(sdt)
+    mch_beam_step(sdt)
+    mch_fx_step(sdt)
+    mch_camera(sdt)
+}
+fn mch_input_clear(u) {
+    bind bs = mch_btns()
+    bind i = 0.0
+    while i < len(bs) {
+        bind b = list_get(bs, i)
+        ms(u, "i." + b, 0.0) ms(u, "p." + b, 0.0) ms(u, "r." + b, 0.0) ms(u, "q." + b, 0.0)
+        bind i = i + 1.0
+    }
+    ms(u, "ix", 0.0) ms(u, "iy", 0.0)
+}
+fn mch_training_tick(dt) {
+    # the dummy and you heal back up; gauges stay full for the dummy
+    bind u = 0.0
+    while u < 2.0 {
+        if mg(u, "hp") < mg(u, "hpmax") && st_get("game_t", 0.0) - mg(u, "last_dmg_t") > 2.0 { ms(u, "hp", min(mg(u, "hpmax"), mg(u, "hp") + mg(u, "hpmax") * dt)) }
+        if mg(u, "hp") < 1.0 { ms(u, "hp", 1.0) }
+        bind u = u + 1.0
+    }
+}
+# called from mch_hurt when a frame's armor runs out
+fn mch_round_ko(v, a) {
+    if st_get("mch_mode", "") == "training" {
+        ms(v, "st", "ok")
+        ms(v, "hp", mg(v, "hpmax"))
+        ms(v, "down_t", 1.2)
+        return 0.0
+    }
+    if st_get("mch_phase", "") != "fight" { return 0.0 }
+    st_set("mch_phase", "ko")
+    st_set("mch_pt", 0.0)
+    st_set("mch_round_winner", a)
+    mch_banner("K.O.", 2.2)
+    mch_announce("ko")
+    mch_sfx("ko")
+    mch_pilot(v, "ko")
+}
+fn mch_time_up() {
+    if st_get("mch_phase", "") != "fight" { return 0.0 }
+    st_set("mch_phase", "timeup")
+    st_set("mch_pt", 0.0)
+    bind h0 = mg(0.0, "hp") / max(1.0, mg(0.0, "hpmax"))
+    bind h1 = mg(1.0, "hp") / max(1.0, mg(1.0, "hpmax"))
+    st_set("mch_round_winner", sel(abs(h0 - h1) < 0.001, 0.0 - 1.0, sel(h0 > h1, 0.0, 1.0)))
+    mch_banner("TIME UP", 2.2)
+    mch_announce("timeup")
+}
+fn mch_round_result() {
+    bind w = st_get("mch_round_winner", 0.0 - 1.0)
+    st_set("mch_phase", "result")
+    st_set("mch_pt", 0.0)
+    if w < 0.0 {
+        mch_banner("DRAW", 2.0)
+        mch_announce("draw")
+        st_set("mch_wins0", st_get("mch_wins0", 0.0) + 1.0)
+        st_set("mch_wins1", st_get("mch_wins1", 0.0) + 1.0)
+        return 0.0
+    }
+    st_set("mch_wins" + num_str(w), st_get("mch_wins" + num_str(w), 0.0) + 1.0)
+    if mch_alive(w) { ms(w, "st", "win") }
+    mch_banner(mch_name(mgs(w, "id")) + " WINS", 2.2)
+    mch_announce("win_" + mgs(w, "id"))
+    st_set("mch_win_line", w)
+    if mg(w, "cpu") < 0.5 && mg(w, "hp") >= mg(w, "hpmax") { mch_banner("PERFECT", 2.2) mch_announce("perfect") }
+}
+fn mch_after_round() {
+    bind w0 = st_get("mch_wins0", 0.0)
+    bind w1 = st_get("mch_wins1", 0.0)
+    if w0 >= 2.0 || w1 >= 2.0 || st_get("mch_round", 1.0) >= 5.0 {
+        st_set("mch_phase", "end")
+        st_set("mch_pt", 0.0)
+        st_set("mch_match_winner", sel(w0 > w1, 0.0, sel(w1 > w0, 1.0, 0.0 - 1.0)))
+        bind mw = st_get("mch_match_winner", 0.0)
+        if mw >= 0.0 { ms(mw, "st", "win") ms(mw, "hp", max(1.0, mg(mw, "hp"))) }
+        return 0.0
+    }
+    st_set("mch_round", st_get("mch_round", 1.0) + 1.0)
+    mch_round_begin()
+}
+fn mch_match_over() {
+    bind w = st_get("mch_match_winner", 0.0)
+    bind mode = st_get("mch_mode", "versus")
+    if mode == "arcade" {
+        if w == 0.0 {
+            st_set("mch_arc_i", st_get("mch_arc_i", 0.0) + 1.0)
+            if st_get("mch_arc_i", 0.0) >= len(st_get("mch_arc_ladder", [])) {
+                mch_prof_set("boss_open", 1.0)
+                mch_prof_set("clear_" + st_get("mch_p0_id", ""), 1.0)
+                mch_profile_save()
+                mch_ov_open("ending")
+                return 0.0
+            }
+            mch_ov_open("results")
+            return 0.0
+        }
+        mch_ov_open("continue")
+        return 0.0
+    }
+    mch_ov_open("results")
+}
+
+# ── arcade ────────────────────────────────────────────────────────────────────
+# seven duels in a random order (each on the rival's home arena), then the Rainbo Seraph at the core
+fn mch_arcade_start(id, dev) {
+    bind others = list_new()
+    bind r = ["sol", "petal", "tide", "moth", "wolf", "kal", "mag", "zep"]
+    bind i = 0.0
+    while i < len(r) { if list_get(r, i) != id { bind others = list_push(others, list_get(r, i)) } bind i = i + 1.0 }
+    # shuffle
+    bind i = len(others) - 1.0
+    while i > 0.0 {
+        bind j = floor(rnd() * (i + 1.0))
+        bind a = list_get(others, i)
+        bind others = l_set_at(others, i, list_get(others, j))
+        bind others = l_set_at(others, j, a)
+        bind i = i - 1.0
+    }
+    bind others = list_push(others, "rainbo")
+    st_set("mch_arc_ladder", others)
+    st_set("mch_arc_i", 0.0)
+    st_set("mch_mode", "arcade")
+    st_set("mch_p0_id", id)
+    st_set("mch_p0_dev", dev)
+    st_set("mch_p0_cpu", st_get("mch_test_p0cpu", 0.0))
+    st_set("mch_continues", 0.0)
+    mch_arcade_next()
+}
+fn mch_home_stage(id) {
+    if id == "sol" || id == "kal" { return "port" }
+    if id == "petal" { return "colony" }
+    if id == "tide" || id == "zep" { return "icecap" }
+    if id == "moth" || id == "mag" { return "crater" }
+    if id == "wolf" { return "canyon" }
+    return "core"
+}
+fn mch_arcade_next() {
+    bind lad = st_get("mch_arc_ladder", [])
+    bind i = st_get("mch_arc_i", 0.0)
+    bind opp = list_get(lad, i)
+    st_set("mch_p1_id", opp)
+    st_set("mch_p1_dev", "cpu")
+    # the ladder climbs from level 2 to the profile's level + 2
+    bind top = min(8.0, mch_prof("cpu", 4.0) + 2.0)
+    st_set("mch_p1_cpu", floor(2.0 + (top - 2.0) * i / max(1.0, len(lad) - 1.0)))
+    st_set("mch_stage", mch_home_stage(opp))
+    st_set("mch_brief_pending", 1.0)
+    mch_goto("scenes/" + mch_home_stage(opp) + ".lscene")
+}
+
+# ── testing from the command line: --mecha "vs:sol,petal,canyon; cpu; autoplay; screen:select; unlock" ─
+fn mch_test_do(s) {
+    bind acts = str_split(s, ";")
+    bind i = 0.0
+    while i < len(acts) {
+        bind a = str_trim(list_get(acts, i))
+        bind c = str_find(a, ":")
+        bind k = sel(c > 0.0, str_slice(a, 0.0, c), a)
+        bind v = sel(c > 0.0, str_slice(a, c + 1.0, str_len(a) - c - 1.0), "")
+        if k == "auto" { st_set("mch_auto", 1.0) }
+        if k == "autoplay" {
+            # Arcade plays itself: player 1 on the CPU, confirms pressed for you
+            st_set("mch_auto", 1.0)
+            st_set("mch_test_p0cpu", to_number(sel(v == "", "6", v)))
+        }
+        if k == "vs" {
+            bind p = str_split(v, ",")
+            st_set("mch_mode", "versus")
+            st_set("mch_p0_id", list_get(p, 0))
+            st_set("mch_p0_dev", "kb")
+            st_set("mch_p0_cpu", st_get("mch_test_p0cpu", 0.0))
+            st_set("mch_p1_id", list_get(p, 1))
+            st_set("mch_p1_dev", "cpu")
+            st_set("mch_p1_cpu", 5.0)
+            mch_goto("scenes/" + sel(len(p) > 2.0, list_get(p, 2), "canyon") + ".lscene")
+        }
+        if k == "cpu" {
+            st_set("mch_test_p0cpu", to_number(sel(v == "", "5", v)))
+            st_set("mch_p0_cpu", st_get("mch_test_p0cpu", 0.0))
+            if mch_scr() == "fight" { ms(0.0, "cpu", st_get("mch_test_p0cpu", 5.0)) }
+        }
+        if k == "arcade" {
+            st_set("mch_auto", 1.0)
+            mch_arcade_start(sel(v == "", "sol", v), "kb")
+        }
+        if k == "train" {
+            st_set("mch_mode", "training")
+            st_set("mch_p0_id", sel(v == "", "sol", v)) st_set("mch_p0_dev", "kb") st_set("mch_p0_cpu", 0.0)
+            st_set("mch_p1_id", "sol") st_set("mch_p1_dev", "cpu") st_set("mch_p1_cpu", 1.0)
+            mch_goto("scenes/canyon.lscene")
+        }
+        if k == "screen" { mch_ui_set(v) }
+        if k == "select" { mch_select_open(sel(v == "", "versus", v), "kb") }
+        if k == "unlock" { mch_prof_set("boss_open", 1.0) }
+        if k == "cam" { mch_prof_set("cam", to_number(v)) }
+        bind i = i + 1.0
+    }
+}

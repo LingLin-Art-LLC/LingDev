@@ -1,0 +1,128 @@
+lingdev-scene|v=1
+scene|name=Neon Pyramid|kind=3d|bg=656922|fps=30|len=10|cw=1280|ch=720|amb=0.42|camx=0|camy=-0.5|camz=8.4|camyaw=0|campitch=0.86|camzd=17|hud=|next=|music=assets/music/stage2.wav|grav=9|floor=0|ex=mode%3Dbrick;stage%3D2;title%3DNEON PYRAMID;field%3D-7.2,7.2,19.2;speed%3D10;beats%3Dassets/music/stage2.beats;next%3Dscenes/stage3.lscene;shade%3D1;rim%3D0.16;rimcol%3D150,190,255|nextid=127
+node|id=1|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=2|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=3|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=4|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=5|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=6|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=7|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=8|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=9|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=10|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=11|kind=box|name=Floor|par=0|px=-6.3|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=12|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=13|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=14|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=15|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=16|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=17|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=18|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=19|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=20|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=21|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=22|kind=box|name=Floor|par=0|px=-4.5|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=23|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=24|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=25|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=26|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=27|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=28|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=29|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=30|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=31|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=32|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=33|kind=box|name=Floor|par=0|px=-2.7|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=34|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=35|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=36|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=37|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=38|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=39|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=40|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=41|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=42|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=43|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=44|kind=box|name=Floor|par=0|px=-0.9|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=45|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=46|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=47|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=48|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=49|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=50|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=51|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=52|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=53|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=54|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=55|kind=box|name=Floor|par=0|px=0.9|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=56|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=57|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=58|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=59|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=60|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=61|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=62|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=63|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=64|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=65|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=66|kind=box|name=Floor|par=0|px=2.7|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=67|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=68|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=69|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=70|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=71|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=72|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=73|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=74|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=75|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=76|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=77|kind=box|name=Floor|par=0|px=4.5|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=78|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=-0.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=79|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=1.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=80|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=3|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=81|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=4.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=82|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=6.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=83|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=8.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=84|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=10.2|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=85|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=12|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=86|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=13.8|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=87|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=15.6|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1315376|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=88|kind=box|name=Floor|par=0|px=6.3|py=0.08|pz=17.4|rx=0|ry=0|rz=0|sx=0.9|sy=0.08|sz=0.9|col=1709628|src=|vis=1|lock=0|tag=|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=89|kind=box|name=Wall L|par=0|px=-7.5|py=-0.45|pz=8.85|rx=0|ry=0|rz=0|sx=0.3|sy=0.45|sz=10.35|col=4597870|src=|vis=1|lock=0|tag=wall|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=90|kind=box|name=Wall R|par=0|px=7.5|py=-0.45|pz=8.85|rx=0|ry=0|rz=0|sx=0.3|sy=0.45|sz=10.35|col=2636920|src=|vis=1|lock=0|tag=wall|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=91|kind=box|name=Wall back|par=0|px=0|py=-0.45|pz=19.5|rx=0|ry=0|rz=0|sx=7.8|sy=0.45|sz=0.3|col=3944056|src=|vis=1|lock=0|tag=wall|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=92|kind=box|name=Paddle|par=0|px=0|py=-0.34|pz=0.6|rx=0|ry=0|rz=0|sx=1.3|sy=0.32|sz=0.32|col=15133695|src=|vis=1|lock=0|tag=paddle|scr=|a=0|b=0|c=0|d=0|txt=|ex=|w=160|h=40|anc=tl
+node|id=93|kind=box|name=Brick 3,0|par=0|px=-0.9|py=-0.36|pz=17.8|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=16762930|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dgold;row%3D0|w=160|h=40|anc=tl
+node|id=94|kind=box|name=Brick 4,0|par=0|px=0.9|py=-0.36|pz=17.8|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=16762930|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dgold;row%3D0|w=160|h=40|anc=tl
+node|id=95|kind=box|name=Brick 3,1|par=0|px=-0.9|py=-0.36|pz=16.85|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=10378533|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D1;hp%3D2|w=160|h=40|anc=tl
+node|id=96|kind=box|name=Brick 4,1|par=0|px=0.9|py=-0.36|pz=16.85|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=10378533|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D1;hp%3D2|w=160|h=40|anc=tl
+node|id=97|kind=box|name=Brick 2,2|par=0|px=-2.7|py=-0.36|pz=15.9|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=10389547|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D2;hp%3D2|w=160|h=40|anc=tl
+node|id=98|kind=box|name=Brick 3,2|par=0|px=-0.9|py=-0.36|pz=15.9|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=16768070|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D2|w=160|h=40|anc=tl
+node|id=99|kind=box|name=Brick 4,2|par=0|px=0.9|py=-0.36|pz=15.9|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=16768070|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D2|w=160|h=40|anc=tl
+node|id=100|kind=box|name=Brick 5,2|par=0|px=2.7|py=-0.36|pz=15.9|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=10389547|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D2;hp%3D2|w=160|h=40|anc=tl
+node|id=101|kind=box|name=Brick 2,3|par=0|px=-2.7|py=-0.36|pz=14.95|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3640906|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D3;hp%3D2|w=160|h=40|anc=tl
+node|id=102|kind=box|name=Brick 3,3|par=0|px=-0.9|py=-0.36|pz=14.95|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D3|w=160|h=40|anc=tl
+node|id=103|kind=box|name=Brick 4,3|par=0|px=0.9|py=-0.36|pz=14.95|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D3|w=160|h=40|anc=tl
+node|id=104|kind=box|name=Brick 5,3|par=0|px=2.7|py=-0.36|pz=14.95|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3640906|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D3;hp%3D2|w=160|h=40|anc=tl
+node|id=105|kind=box|name=Brick 1,4|par=0|px=-4.5|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=2456734|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D4;hp%3D2|w=160|h=40|anc=tl
+node|id=106|kind=box|name=Brick 2,4|par=0|px=-2.7|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3983615|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D4|w=160|h=40|anc=tl
+node|id=107|kind=box|name=Brick 3,4|par=0|px=-0.9|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3983615|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D4|w=160|h=40|anc=tl
+node|id=108|kind=box|name=Brick 4,4|par=0|px=0.9|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3983615|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D4|w=160|h=40|anc=tl
+node|id=109|kind=box|name=Brick 5,4|par=0|px=2.7|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=3983615|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D4|w=160|h=40|anc=tl
+node|id=110|kind=box|name=Brick 6,4|par=0|px=4.5|py=-0.36|pz=14|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=2456734|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D4;hp%3D2|w=160|h=40|anc=tl
+node|id=111|kind=box|name=Brick 0,5|par=0|px=-6.3|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=4868766|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D5;hp%3D2|w=160|h=40|anc=tl
+node|id=112|kind=box|name=Brick 1,5|par=0|px=-4.5|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=113|kind=box|name=Brick 2,5|par=0|px=-2.7|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=114|kind=box|name=Brick 3,5|par=0|px=-0.9|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=115|kind=box|name=Brick 4,5|par=0|px=0.9|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=116|kind=box|name=Brick 5,5|par=0|px=2.7|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=117|kind=box|name=Brick 6,5|par=0|px=4.5|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=14101795|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dbomb;row%3D5|w=160|h=40|anc=tl
+node|id=118|kind=box|name=Brick 7,5|par=0|px=6.3|py=-0.36|pz=13.05|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=4868766|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D5;hp%3D2|w=160|h=40|anc=tl
+node|id=119|kind=box|name=Brick 0,6|par=0|px=-6.3|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=8142494|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D6;hp%3D2|w=160|h=40|anc=tl
+node|id=120|kind=box|name=Brick 1,6|par=0|px=-4.5|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=121|kind=box|name=Brick 2,6|par=0|px=-2.7|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=122|kind=box|name=Brick 3,6|par=0|px=-0.9|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=123|kind=box|name=Brick 4,6|par=0|px=0.9|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=124|kind=box|name=Brick 5,6|par=0|px=2.7|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=125|kind=box|name=Brick 6,6|par=0|px=4.5|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=13133055|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dnormal;row%3D6|w=160|h=40|anc=tl
+node|id=126|kind=box|name=Brick 7,6|par=0|px=6.3|py=-0.36|pz=12.1|rx=0|ry=0|rz=0|sx=0.82|sy=0.36|sz=0.4|col=8142494|src=|vis=1|lock=0|tag=brick|scr=|a=0|b=0|c=0|d=0|txt=|ex=t%3Dtough;row%3D6;hp%3D2|w=160|h=40|anc=tl

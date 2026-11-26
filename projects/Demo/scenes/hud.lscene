@@ -1,0 +1,5 @@
+lingdev-scene|v=1
+scene|name=HUD|kind=2d|bg=0|fps=30|len=5|cw=1280|ch=720|amb=0.25|camx=0|camy=-1|camz=0|camyaw=0.6|campitch=0.42|camzd=16|hud=|next=|music=|grav=9|floor=0|ex=overlay%3D1|nextid=4
+node|id=1|kind=bar|name=Health|par=0|px=24|py=24|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=4573296|src=|vis=1|lock=0|tag=health|scr=|a=70|b=100|c=0|d=0|txt=|ex=|w=220|h=18|anc=tl
+node|id=2|kind=label|name=Score|par=0|px=1060|py=22|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16119285|src=|vis=1|lock=0|tag=score|scr=|a=20|b=0|c=0|d=0|txt=Score 0|ex=|w=200|h=24|anc=tl
+node|id=3|kind=label|name=Hint|par=0|px=0|py=-60|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=9212056|src=|vis=1|lock=0|tag=|scr=|a=14|b=0|c=0|d=0|txt=WASD move   Space jump   Esc stop|ex=|w=400|h=24|anc=bc

@@ -1,0 +1,9 @@
+lingdev-scene|v=1
+scene|name=Victory|kind=2d|bg=656922|fps=30|len=10|cw=1280|ch=720|amb=0.25|camx=0|camy=-0.5|camz=8.4|camyaw=0|campitch=0.86|camzd=17|hud=|next=|music=assets/music/title.wav|grav=9|floor=0|ex=bg3d%3Dscenes/stage5.lscene;bgspin%3D0.08;bgzd%3D2|nextid=8
+node|id=1|kind=panel|name=Band|par=0|px=0|py=140|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=525592|src=|vis=1|lock=0|tag=|scr=|a=0.62|b=0|c=0|d=0|txt=|ex=|w=1280|h=380|anc=tc
+node|id=2|kind=label|name=ALL STAGES CLEAR!|par=0|px=0|py=160|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=7262975|src=|vis=1|lock=0|tag=|scr=|a=60|b=0|c=0|d=0|txt=ALL STAGES CLEAR!|ex=|w=1280|h=68|anc=tc
+node|id=3|kind=label|name=SCORE  {$score}|par=0|px=0|py=270|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15462655|src=|vis=1|lock=0|tag=|scr=|a=30|b=0|c=0|d=0|txt=SCORE  {$score}|ex=|w=1280|h=38|anc=tc
+node|id=4|kind=label|name=HI-SCORE  {$hi}|par=0|px=0|py=320|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16768120|src=|vis=1|lock=0|tag=|scr=|a=20|b=0|c=0|d=0|txt=HI-SCORE  {$hi}|ex=|w=1280|h=28|anc=tc
+node|id=5|kind=label|name={$newhi}|par=0|px=0|py=360|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=16740050|src=|vis=1|lock=0|tag=|scr=|a=22|b=0|c=0|d=0|txt={$newhi}|ex=|w=1280|h=30|anc=tc
+node|id=6|kind=button|name=PLAY AGAIN|par=0|px=0|py=420|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=15462655|src=|vis=1|lock=0|tag=|scr=set:newrun%3D1;goto:scenes/stage1.lscene|a=20|b=0|c=0|d=0|txt=PLAY AGAIN|ex=style%3Dtext|w=320|h=44|anc=tc
+node|id=7|kind=button|name=TITLE|par=0|px=0|py=470|pz=0|rx=0|ry=0|rz=0|sx=1|sy=1|sz=1|col=9871570|src=|vis=1|lock=0|tag=|scr=goto:scenes/title.lscene|a=20|b=0|c=0|d=0|txt=TITLE|ex=style%3Dtext|w=320|h=44|anc=tc

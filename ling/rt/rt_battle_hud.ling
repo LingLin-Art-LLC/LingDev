@@ -1,0 +1,454 @@
+# rt_battle_hud.ling - the HUD of the Soul Symphony Battle Edition port (rt_battle.ling), laid out
+# like the original's: HP and XP bars top-left, the slain / left counter top-right, the W A S D and
+# mouse button caps bottom-left, the holographic map bottom-right, floating damage text, monster
+# health bars, the guide string to the nearest monster, game over / win panels, the K stats dialog.
+# All text in the game's pixel font (Mine.ttf).
+
+fn bt_text(x, y, px, c, s) { px_text(st_get("bt_font", 0.0), x, y, px, c, s) }
+fn bt_tw(px, s) { return font_width(st_get("bt_font", 0.0), px, s) }
+# world -> screen through the current camera (as sw_line does); [x, y, depth] or depth < 0 if behind
+fn bt_proj(x0, y0, z0) {
+    bind hq = bt_hyp_point(x0, y0, z0)
+    bind v = cam_to_view(list_get(hq, 0), list_get(hq, 1), list_get(hq, 2))
+    bind d = list_get(v, 2) + st_get("cam_zd", 2.0)
+    if d < 0.1 { return [0.0, 0.0, 0.0 - 1.0] }
+    # the focal length of the live field of view (tm_fov spans the viewport width)
+    bind f = st_get("vp_w", 1280.0) * 0.5 / tan(st_get("bt_fov", 120.0) * 0.5 * 0.0174533)
+    bind sx = f * list_get(v, 0) / d
+    bind sy = f * list_get(v, 1) / d
+    # through the hyperbolic lens: the frame at radius rs shows at tanh(k rs) / tanh(k)
+    bind k = st_get("bt_lens", 0.9)
+    if k > 0.01 {
+        bind rm = sqrt(st_get("vp_cx", 640.0) * st_get("vp_cx", 640.0) + st_get("vp_cy", 360.0) * st_get("vp_cy", 360.0))
+        bind rs = sqrt(sx * sx + sy * sy) / rm
+        if rs > 0.0001 {
+            bind ro = tanh(k * rs) / tanh(k)
+            bind sx = sx * ro / rs
+            bind sy = sy * ro / rs
+        }
+    }
+    return [st_get("vp_cx", 640.0) + sx, st_get("vp_cy", 360.0) + sy, d]
+    return [st_get("vp_cx", 640.0) + f * list_get(v, 0) / d, st_get("vp_cy", 360.0) + f * list_get(v, 1) / d, d]
+}
+
+# the anglerfish lures as halos on the screen, so they glow through the fog from far away (close
+# up the 3-D lure carries it); dimmer for monsters in another w
+fn bt_lure_glows(x, y, w, h, s, t) {
+    bind pw = st_get("bp_w", 0.0)
+    bind i = 0.0
+    while i < st_llen("bm_x") {
+        if st_lget("bm_hid", i) <= 0.0 {
+            bind lp = bt_lure_pos(i, t)
+            bind q = bt_proj(list_get(lp, 0), list_get(lp, 1), list_get(lp, 2))
+            bind d = list_get(q, 2)
+            if d > 14.0 && list_get(q, 0) > x - 40.0 && list_get(q, 0) < x + w + 40.0 && list_get(q, 1) > y - 40.0 && list_get(q, 1) < y + h + 40.0 {
+                bind seed = st_lget("bm_seed", i)
+                bind ghost = clampf(1.0 - (abs(st_lget("bm_w", i) - pw) * 4.0 - 1.0) / 8.0, 0.25, 1.0)
+                bind fade = clampf((d - 14.0) / 16.0, 0.0, 1.0) * ghost * (0.65 + 0.35 * sin(t * 3.1 + seed * 2.0))
+                bind r = clampf(220.0 / d, 2.5, 12.0) * s * sel(st_lget("bm_boss", i) > 0.5, 1.8, 1.0)
+                bind c = bt_mon_glow_col(i, t)
+                g_disc_a(list_get(q, 0), list_get(q, 1), r * 3.2, c, 0.06 * fade)
+                g_disc_a(list_get(q, 0), list_get(q, 1), r * 1.8, c, 0.14 * fade)
+                g_disc_a(list_get(q, 0), list_get(q, 1), r * 0.8, c, 0.5 * fade)
+                g_disc_a(list_get(q, 0), list_get(q, 1), r * 0.35, c_rgb(255.0, 255.0, 255.0), 0.8 * fade)
+            }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+
+# ── the network panel (N) ───────────────────────────────────────────────────
+fn bn_btn(x, y, w, h, s, label, hot_col) {
+    bind hot = u_mx() >= x && u_mx() < x + w && u_my() >= y && u_my() < y + h
+    px_rect(x, y, w, h, sel(hot, c_mix(c_rgb(20.0, 26.0, 40.0), hot_col, 0.35), c_rgb(20.0, 26.0, 40.0)), 0.92)
+    px_outline(x, y, w, h, hot_col, sel(hot, 1.0, 0.6))
+    bt_text(x + (w - bt_tw(13.0 * s, label)) * 0.5, y + (h - 13.0 * s) * 0.5, 13.0 * s, c_rgb(235.0, 240.0, 255.0), label)
+    return hot && u_pressed()
+}
+fn bn_panel(x, y, w, h, s, t) {
+    bind pw = 640.0 * s
+    bind ph = 300.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + (h - ph) * 0.5
+    px_rect(x, y, w, h, c_rgb(0.0, 0.0, 0.0), 0.45)
+    px_rect(px, py, pw, ph, c_rgb(10.0, 12.0, 22.0), 0.95)
+    px_outline(px, py, pw, ph, bt_hsv(t * 0.1, 0.6, 1.0), 0.9)
+    bt_text(px + 20.0 * s, py + 16.0 * s, 20.0 * s, bt_hsv(t * 0.1, 0.5, 1.0), "NETWORK")
+    bt_text(px + 130.0 * s, py + 22.0 * s, 11.0 * s, c_rgb(150.0, 160.0, 190.0), "ling-net LWP-1: ML-DSA-87 identities, hybrid ML-KEM, XChaCha20-Poly1305")
+    # host
+    if bn_btn(px + 20.0 * s, py + 56.0 * s, 150.0 * s, 30.0 * s, s, "HOST A GAME", c_rgb(120.0, 255.0, 200.0)) { bn_host_start() }
+    if bn_host() {
+        bt_text(px + 186.0 * s, py + 58.0 * s, 11.0 * s, c_rgb(150.0, 160.0, 190.0), "your key - give it to your friend")
+        bt_text(px + 186.0 * s, py + 72.0 * s, sel(len(st_get("bn_key", "")) > 44.0, 10.0, 13.0) * s, c_rgb(255.0, 240.0, 150.0), st_get("bn_key", ""))
+        if bn_btn(px + pw - 100.0 * s, py + 56.0 * s, 80.0 * s, 30.0 * s, s, "COPY", c_rgb(255.0, 240.0, 150.0)) {
+            clipboard_set(st_get("bn_key", ""))
+            bn_status("key copied")
+        }
+    }
+    # join
+    bt_text(px + 20.0 * s, py + 104.0 * s, 11.0 * s, c_rgb(150.0, 160.0, 190.0), "a friend's key")
+    bind fx = px + 20.0 * s
+    bind fy = py + 120.0 * s
+    bind fw = pw - 230.0 * s
+    bind fh = 30.0 * s
+    bind focused = st_get("focus", "") == "bn_key_in"
+    if u_pressed() && u_mx() >= fx && u_mx() < fx + fw && u_my() >= fy && u_my() < fy + fh {
+        st_set("focus", "bn_key_in")
+        text_set(st_get("bn_key_in", ""))
+        bind focused = true
+    }
+    if focused {
+        st_set("bn_key_in", text_poll())
+        if key_pressed("enter") {
+            st_set("focus", "")
+            bn_join_start(st_get("bn_key_in", ""))
+        }
+    }
+    px_rect(fx, fy, fw, fh, c_rgb(4.0, 6.0, 12.0), 0.95)
+    px_outline(fx, fy, fw, fh, sel(focused, c_rgb(120.0, 200.0, 255.0), c_rgb(70.0, 80.0, 110.0)), 1.0)
+    bind shown = st_get("bn_key_in", "")
+    if shown == "" && !focused { bind shown = "SSB-192.168.x.x:4747#xxxx-xxxx-xxxx-xxxx" }
+    bt_text(fx + 8.0 * s, fy + 8.0 * s, 13.0 * s, sel(st_get("bn_key_in", "") == "", c_rgb(90.0, 100.0, 130.0), c_rgb(235.0, 240.0, 255.0)), shown + sel(focused && floor(t * 2.0) % 2.0 < 0.5, "_", ""))
+    if bn_btn(px + pw - 200.0 * s, fy, 80.0 * s, fh, s, "PASTE", c_rgb(150.0, 200.0, 255.0)) {
+        st_set("bn_key_in", clipboard_get())
+        if focused { text_set(st_get("bn_key_in", "")) }
+    }
+    if bn_btn(px + pw - 110.0 * s, fy, 90.0 * s, fh, s, "JOIN", c_rgb(150.0, 200.0, 255.0)) {
+        st_set("focus", "")
+        bn_join_start(st_get("bn_key_in", ""))
+    }
+    # status, players
+    bt_text(px + 20.0 * s, py + 172.0 * s, 13.0 * s, c_rgb(200.0, 220.0, 255.0), st_get("bn_status", "offline"))
+    bind i = 0.0
+    while i < st_llen("br_k") {
+        bt_text(px + 20.0 * s + i * 150.0 * s, py + 196.0 * s, 12.0 * s, dz_hue(bt_hash(i * 7.3 + 1.0)), "* " + st_lget("br_fp", i))
+        bind i = i + 1.0
+    }
+    if bn_live() {
+        if bn_btn(px + 20.0 * s, py + ph - 50.0 * s, 150.0 * s, 30.0 * s, s, "DISCONNECT", c_rgb(255.0, 120.0, 140.0)) {
+            bn_shutdown()
+            bn_status("offline")
+        }
+    }
+    if bn_btn(px + pw - 120.0 * s, py + ph - 50.0 * s, 100.0 * s, 30.0 * s, s, "CLOSE", c_rgb(200.0, 200.0, 220.0)) {
+        st_set("bn_open", 0.0)
+        st_set("focus", "")
+    }
+    bind nl = st_get("bn_net", "")
+    if nl == "" { bind nl = "hosting opens TCP 4747 on your router (UPnP) for internet play" }
+    bt_text(px + 190.0 * s, py + ph - 42.0 * s, 11.0 * s, sel(str_find(nl, "open (") >= 0.0, c_rgb(120.0, 255.0, 190.0), c_rgb(150.0, 160.0, 190.0)), nl)
+    return 0.0
+}
+# the lock-on reticle: turning brackets round the locked monster, its distance under them
+fn bt_lock_reticle(s, t) {
+    bind li = bt_lock_index()
+    if li < 0.0 { return 0.0 }
+    bind q = bt_proj(bt_wrapped_x(st_lget("bm_x", li)), st_lget("bm_y", li), bt_wrapped_z(st_lget("bm_z", li)))
+    if list_get(q, 2) < 0.3 { return 0.0 }
+    bind cx = list_get(q, 0)
+    bind cy = list_get(q, 1)
+    bind r = clampf(900.0 / list_get(q, 2), 18.0, 90.0) * s
+    bind c = bt_hsv(t * 0.5, 0.7, 1.0)
+    bind k = 0.0
+    while k < 4.0 {
+        bind a = t * 1.5 + k * 1.5708
+        bind ax = cx + cos(a) * r
+        bind ay = cy + sin(a) * r
+        px_line(ax, ay, cx + cos(a + 0.4) * r, cy + sin(a + 0.4) * r, c)
+        px_line(ax, ay, cx + cos(a) * r * 0.75, cy + sin(a) * r * 0.75, c)
+        bind k = k + 1.0
+    }
+    bind d = sqrt(pow(bt_wd(st_lget("bm_x", li) - st_get("bp_x", 0.0)), 2.0) + pow(bt_wd(st_lget("bm_z", li) - st_get("bp_z", 0.0)), 2.0))
+    bt_text(cx - 20.0 * s, cy + r + 4.0 * s, 11.0 * s, c, "LOCK " + num_str(floor(d)))
+    return 0.0
+}
+# the mod drops' names over them (near ones)
+fn bt_drop_tags(s) {
+    bind i = 0.0
+    while i < st_llen("bs_x") {
+        bind k = st_lget("bs_k", i)
+        if k >= 10.0 {
+            bind q = bt_proj(bt_wrapped_x(st_lget("bs_x", i)), st_lget("bs_y", i) - 1.2, bt_wrapped_z(st_lget("bs_z", i)))
+            if list_get(q, 2) > 0.5 && list_get(q, 2) < 40.0 {
+                bind n = bt_drop_mod(k)
+                bind lab = bt_mod_group(n) + " " + str_upper(n) + " " + bt_roman(min(bt_mod_max(n), bt_mod(n) + 1.0))
+                bt_text(list_get(q, 0) - bt_tw(11.0 * s, lab) * 0.5, list_get(q, 1), 11.0 * s, bt_mod_col(n), lab)
+            }
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+# other players' fingerprints over their balls
+fn bn_tags(s) {
+    bind i = 0.0
+    while i < st_llen("br_k") {
+        bind q = bt_proj(bt_wrapped_x(st_lget("br_x", i)), st_lget("br_y", i) - 1.4, bt_wrapped_z(st_lget("br_z", i)))
+        if list_get(q, 2) > 0.5 {
+            bind lab = st_lget("br_fp", i)
+            bind c = dz_hue(bt_hash(i * 7.3 + 1.0))
+            bt_text(list_get(q, 0) - bt_tw(11.0 * s, lab) * 0.5, list_get(q, 1), 11.0 * s, c, lab)
+            bind hk = clampf(st_lget("br_hp", i) / max(1.0, st_lget("br_hpm", i)), 0.0, 1.0)
+            px_rect(list_get(q, 0) - 20.0 * s, list_get(q, 1) + 14.0 * s, 40.0 * s * hk, 3.0 * s, c, 0.9)
+        }
+        bind i = i + 1.0
+    }
+    return 0.0
+}
+
+fn battle_hud(x, y, w, h) {
+    if !battle_on() { return 0.0 }
+    # --nohud: the bare world (for key art and clean captures)
+    if st_get("bt_nohud", 0.0 - 1.0) < 0.0 { st_set("bt_nohud", sel(l_index(plat_args(), "--nohud") >= 0.0, 1.0, 0.0)) }
+    if st_get("bt_nohud", 0.0) > 0.5 { return 0.0 }
+    bind s = h / 720.0
+    bind t = st_get("bt_t", 0.0)
+    bt_lure_glows(x, y, w, h, s, t)
+    bt_hud_world(x, y, w, h, s, t)
+    # HP: label, bar with a glowing rim, fill from red to green, pulsing
+    bind hp = clampf(st_get("bp_hp", 0.0) / max(1.0, st_get("bp_hpmax", 100.0)), 0.0, 1.0)
+    bind bx = x + 26.0 * s
+    bt_text(bx, y + 20.0 * s, 17.0 * s, c_rgb(110.0, 240.0, 220.0), "HP")
+    px_rect(bx - 3.0 * s, y + 52.0 * s, 202.0 * s, 36.0 * s, bt_hsv(t * 0.15 + 0.8, 0.5, 0.75), 0.55)
+    px_rect(bx, y + 55.0 * s, 196.0 * s, 30.0 * s, c_rgb(13.0, 18.0, 26.0), 0.92)
+    bind hc = bt_hsv(hp * 0.33, 0.88, 1.0)
+    px_rect(bx + 3.0 * s, y + 58.0 * s, 190.0 * s * hp, 24.0 * s, hc, 0.82 + 0.18 * sin(t * 7.2))
+    # XP
+    bind xp = clampf(st_get("bp_xp", 0.0) / max(1.0, st_get("bp_xpn", 12.0)), 0.0, 1.0)
+    bt_text(bx, y + 82.0 * s, 17.0 * s, c_rgb(210.0, 215.0, 230.0), "LV " + num_str(st_get("bp_lvl", 1.0)) + " XP")
+    px_rect(bx, y + 116.0 * s, 196.0 * s, 20.0 * s, c_rgb(30.0, 44.0, 60.0), 0.9)
+    px_rect(bx + 3.0 * s, y + 120.0 * s, 190.0 * s * xp, 12.0 * s, bt_hsv(t * 0.3, 0.75, 1.0), 1.0)
+    if st_get("bt_lvl_flash", 0.0) > 0.0 { px_outline(bx - 2.0, y + 114.0 * s, 200.0 * s, 24.0 * s, c_rgb(255.0, 255.0, 255.0), st_get("bt_lvl_flash", 0.0)) }
+    # w and buffs under the bars
+    bind wv = st_get("bp_w", 0.0)
+    bt_text(bx, y + 144.0 * s, 13.0 * s, sel(abs(wv) > 0.2, bt_hsv(t, 0.6, 1.0), c_rgb(150.0, 170.0, 200.0)), "W " + num_str(floor(wv * 10.0) / 10.0) + sel(abs(wv) > 0.2, "  HYPERSPACE", "") + sel(st_get("bt_sheet", 0.0) > 0.5, "  CEILING", ""))
+    bind bl = ["haste", "longblade", "fury", "critical"]
+    bind by = y + 162.0 * s
+    bind i = 0.0
+    while i < 4.0 {
+        bind left = st_get("bp_buff_" + list_get(bl, i), 0.0)
+        if left > 0.0 {
+            bt_text(bx, by, 12.0 * s, bt_sword_col(5.0 + i + sel(i == 3.0, 1.0, 0.0)), str_upper(list_get(bl, i)) + " " + num_str(ceil(left)))
+            bind by = by + 15.0 * s
+        }
+        bind i = i + 1.0
+    }
+    if st_get("bp_kp", 0.0) > 0.0 {
+        bt_text(bx, by, 12.0 * s, c_rgb(120.0, 200.0, 255.0), "GUARD x" + num_str(st_get("bp_kp", 0.0)))
+        bind by = by + 15.0 * s
+    }
+    # the mod stacks
+    bind gs = ["SWORD", "ROCKETS", "BOMB"]
+    bind gc = [bt_hsv(0.85, 0.6, 1.0), bt_hsv(0.08, 0.7, 1.0), bt_hsv(0.5, 0.6, 1.0)]
+    bind g = 0.0
+    while g < 3.0 {
+        bind ln = bt_mods_line(list_get(gs, g))
+        if ln != "" {
+            bt_text(bx, by, 11.0 * s, list_get(gc, g), list_get(gs, g) + ":" + ln)
+            bind by = by + 14.0 * s
+        }
+        bind g = g + 1.0
+    }
+    bt_drop_tags(s)
+    # the zoom readout while it changes
+    if st_get("bt_zoom_show", 0.0) > 0.0 {
+        bind zs = "ZOOM " + num_str(floor(100.0 / st_get("bt_zoom_to", 1.0)) / 100.0) + "x"
+        bt_text(x + (w - bt_tw(14.0 * s, zs)) * 0.5, y + h - 90.0 * s, 14.0 * s, dz_scale(c_rgb(220.0, 235.0, 255.0), clampf(st_get("bt_zoom_show", 0.0) * 2.0, 0.0, 1.0)), zs)
+    }
+    bt_lock_reticle(s, t)
+    # top right: slain / left, the wave
+    bind left = st_llen("bm_x")
+    bt_text(x + w - 285.0 * s, y + 32.0 * s, 18.0 * s, c_rgb(235.0, 235.0, 240.0), "Slayed: " + num_str(st_get("bt_slain", 0.0)))
+    bt_text(x + w - 285.0 * s, y + 56.0 * s, 18.0 * s, c_rgb(235.0, 235.0, 240.0), "Left: " + num_str(left))
+    bt_text(x + w - 285.0 * s, y + 80.0 * s, 13.0 * s, c_rgb(170.0, 190.0, 220.0), sel(st_get("bt_boss", 0.0) > 0.5, "BOSS ROOM", "Wave " + num_str(st_get("bt_wave", 1.0))))
+    bt_input_hud(x, y, w, h, s, t)
+    bt_holo_map(x, y, w, h, s, t)
+    bn_tags(s)
+    # screens
+    bind sc = st_get("bt_screen", "title")
+    if sc == "title" {
+        px_rect(x, y + h * 0.36, w, 150.0 * s, c_rgb(4.0, 6.0, 12.0), 0.6)
+        bind tt = "SOUL SYMPHONY"
+        bt_text(x + (w - bt_tw(54.0 * s, tt)) * 0.5, y + h * 0.36 + 18.0 * s, 54.0 * s, bt_hsv(t * 0.2, 0.55, 1.0), tt)
+        bind t2 = "BATTLE EDITION"
+        bt_text(x + (w - bt_tw(26.0 * s, t2)) * 0.5, y + h * 0.36 + 80.0 * s, 26.0 * s, c_rgb(220.0, 230.0, 255.0), t2)
+        bind t4 = sel(bt_level() == 2.0, "1 ARENA    [2 MOBIUS]", "[1 ARENA]    2 MOBIUS")
+        bt_text(x + (w - bt_tw(14.0 * s, t4)) * 0.5, y + h * 0.36 + 150.0 * s, 14.0 * s, c_rgb(200.0, 210.0, 255.0), t4)
+        if floor(t * 2.0) % 2.0 < 1.0 {
+            bind t3 = "CLICK OR PRESS ENTER"
+            bt_text(x + (w - bt_tw(15.0 * s, t3)) * 0.5, y + h * 0.36 + 122.0 * s, 15.0 * s, c_rgb(130.0, 240.0, 220.0), t3)
+        }
+    }
+    if sc == "over" {
+        bind pw = 640.0 * s
+        bind px = x + (w - pw) * 0.5
+        bind py = y + h * 0.36
+        px_rect(px, py, pw, 160.0 * s, c_rgb(10.0, 6.0, 12.0), 0.85)
+        px_outline(px, py, pw, 160.0 * s, c_rgb(245.0, 51.0, 61.0), 0.9)
+        bind t1 = "GAME OVER"
+        bt_text(x + (w - bt_tw(52.0 * s, t1)) * 0.5, py + 22.0 * s, 52.0 * s, c_rgb(245.0, 51.0, 61.0), t1)
+        bind t2 = "Press R to restart  /  Auto replay AI in " + num_str(max(0.0, ceil(10.0 - st_get("bt_st", 0.0))))
+        bt_text(x + (w - bt_tw(16.0 * s, t2)) * 0.5, py + 100.0 * s, 16.0 * s, c_rgb(230.0, 230.0, 240.0), t2)
+    }
+    if st_get("bt_stats_open", 0.0) > 0.5 { bt_stats_dialog(x, y, w, h, s) }
+    if st_get("bt_captured", 0.0) < 0.5 && sc == "play" {
+        bind tm = "CLICK TO CAPTURE THE MOUSE  -  ESC RELEASES IT"
+        bt_text(x + (w - bt_tw(12.0 * s, tm)) * 0.5, y + h - 26.0 * s, 12.0 * s, c_rgb(160.0, 180.0, 210.0), tm)
+    }
+    bind fl = st_get("bt_flash", 0.0)
+    if fl > 0.0 { px_rect(x, y, w, h, c_rgb(255.0, 255.0, 255.0), fl * 0.3) }
+    if st_get("bt_hurt", 0.0) > 0.0 { px_rect(x, y, w, h, c_rgb(255.0, 30.0, 40.0), st_get("bt_hurt", 0.0) * 0.18) }
+    # the link: a hint, the status in a corner, the panel on N
+    bind ns = sel(bn_live(), sel(bn_host(), "HOSTING  " + num_str(st_llen("br_k")) + " joined", sel(bn_client(), "CO-OP  linked", "CONNECTING")), "N  NETWORK")
+    bt_text(x + w - 285.0 * s, y + 100.0 * s, 11.0 * s, sel(bn_live(), c_rgb(120.0, 255.0, 200.0), c_rgb(110.0, 120.0, 150.0)), ns)
+    if st_get("bn_open", 0.0) > 0.5 { bn_panel(x, y, w, h, s, t) }
+    return 0.0
+}
+
+# world-anchored 2-D: monster health bars, floating text, the guide string
+fn bt_hud_world(x, y, w, h, s, t) {
+    bind i = 0.0
+    while i < st_llen("bm_x") {
+        if st_lget("bm_hid", i) <= 0.0 {
+            bind mx = bt_wrapped_x(st_lget("bm_x", i))
+            bind mz = bt_wrapped_z(st_lget("bm_z", i))
+            if abs(mx - st_get("bp_x", 0.0)) < 40.0 && abs(mz - st_get("bp_z", 0.0)) < 40.0 {
+                bind p = bt_proj(mx, st_lget("bm_y", i) - 1.16 - st_lget("bm_size", i) * 0.6, mz)
+                if list_get(p, 2) > 0.0 && list_get(p, 2) < 40.0 {
+                    bind k = clampf(9.0 / list_get(p, 2), 0.35, 1.6)
+                    bind bw = 70.0 * s * k
+                    bind cx = list_get(p, 0)
+                    bind cy = list_get(p, 1)
+                    bind r = clampf(st_lget("bm_hp", i) / max(1.0, st_lget("bm_mhp", i)), 0.0, 1.0)
+                    px_rect(cx - bw * 0.52, cy - 4.0 * s * k, bw * 1.04, 8.0 * s * k, dz_hue(t * 0.5), 0.8)
+                    px_rect(cx - bw * 0.5, cy - 3.0 * s * k, bw, 6.0 * s * k, c_rgb(13.0, 15.0, 20.0), 0.9)
+                    px_rect(cx - bw * 0.47, cy - 2.0 * s * k, bw * 0.94 * r, 4.0 * s * k, bt_rgbf(1.0 - 0.2 * r, 0.28 + 0.72 * r, 0.22), 1.0)
+                    bind st = st_lget("bm_st", i)
+                    bind lab = bt_state_label(st)
+                    if st_lget("bm_boss", i) > 0.5 { bind lab = "BOSS " + lab }
+                    if st_lget("bm_var", i) == "giant" { bind lab = "GIANT " + lab }
+                    bt_text(cx - bt_tw(11.0 * s * k, lab) * 0.5, cy - 18.0 * s * k, 11.0 * s * k, bt_state_col(st), lab)
+                }
+            }
+        }
+        bind i = i + 1.0
+    }
+    bind i = 0.0
+    while i < st_llen("bf_x") {
+        bind p = bt_proj(bt_wrapped_x(st_lget("bf_x", i)), st_lget("bf_y", i), bt_wrapped_z(st_lget("bf_z", i)))
+        if list_get(p, 2) > 0.0 {
+            bind u = st_lget("bf_t", i) / st_lget("bf_life", i)
+            bind a = (1.0 - u) * (1.0 - u)
+            bind px = 30.0 * s * st_lget("bf_sc", i) * (1.0 + 0.35 * u) * clampf(8.0 / list_get(p, 2), 0.5, 1.4)
+            bind tx = st_lget("bf_s", i)
+            bt_text(list_get(p, 0) - bt_tw(px, tx) * 0.5, list_get(p, 1), px, dz_scale(st_lget("bf_c", i), a), tx)
+        }
+        bind i = i + 1.0
+    }
+    # the guide string: a rainbow arc from the ball to the nearest monster (in 4-D)
+    bind best = 999999.0
+    bind bi = 0.0 - 1.0
+    bind i = 0.0
+    while i < st_llen("bm_x") {
+        bind d = bt_d4(st_lget("bm_x", i), st_lget("bm_z", i), st_lget("bm_w", i))
+        if d < best { bind best = d  bind bi = i }
+        bind i = i + 1.0
+    }
+    if bi >= 0.0 && st_get("bt_screen", "") != "over" {
+        bind ax = st_get("bp_x", 0.0)
+        bind ay = st_get("bp_y", 0.0)
+        bind az = st_get("bp_z", 0.0)
+        bind ex = bt_wrapped_x(st_lget("bm_x", bi))
+        bind ey = st_lget("bm_y", bi)
+        bind ez = bt_wrapped_z(st_lget("bm_z", bi))
+        bind ln = sqrt((ex - ax) * (ex - ax) + (ez - az) * (ez - az))
+        bind arch = clampf(0.16 * ln, 0.7, 5.0)
+        bind prev = bt_proj(ax, ay, az)
+        bind k = 1.0
+        while k <= 16.0 {
+            bind u = k / 16.0
+            bind p = bt_proj(ax + (ex - ax) * u, ay + (ey - ay) * u - arch * 4.0 * u * (1.0 - u), az + (ez - az) * u)
+            if list_get(p, 2) > 0.0 && list_get(prev, 2) > 0.0 { px_line(list_get(prev, 0), list_get(prev, 1), list_get(p, 0), list_get(p, 1), bt_hsv(u * 0.3 + t * 0.2, 0.8, 1.0), 0.9) }
+            bind prev = p
+            bind k = k + 1.0
+        }
+    }
+    return 0.0
+}
+
+# W A S D caps and the mouse, lit while pressed
+fn bt_cap(x, y, w, h, s, label, on, t) {
+    px_rect(x, y, w, h, sel(on, bt_hsv(t * 0.4, 0.55, 0.85), c_rgb(14.0, 20.0, 40.0)), sel(on, 0.95, 0.75))
+    bt_text(x + (w - bt_tw(14.0 * s, label)) * 0.5, y + 4.0 * s, 14.0 * s, c_rgb(230.0, 235.0, 245.0), label)
+    return 0.0
+}
+fn bt_input_hud(x, y, w, h, s, t) {
+    bind ox = x + 8.0 * s
+    bind oy = y + h - 115.0 * s
+    bt_cap(ox + 44.0 * s, oy, 40.0 * s, 32.0 * s, s, "W", key_down("w"), t)
+    bt_cap(ox, oy + 45.0 * s, 40.0 * s, 32.0 * s, s, "A", key_down("a"), t)
+    bt_cap(ox + 44.0 * s, oy + 45.0 * s, 40.0 * s, 32.0 * s, s, "S", key_down("s"), t)
+    bt_cap(ox + 88.0 * s, oy + 45.0 * s, 40.0 * s, 32.0 * s, s, "D", key_down("d"), t)
+    bind mx = x + 232.0 * s
+    bind my = y + h - 120.0 * s
+    px_rect(mx, my, 128.0 * s, 106.0 * s, c_rgb(14.0, 20.0, 40.0), 0.6)
+    bt_cap(mx + 10.0 * s, my + 18.0 * s, 44.0 * s, 26.0 * s, s, "L", mouse_down(), t)
+    bt_cap(mx + 74.0 * s, my + 18.0 * s, 44.0 * s, 26.0 * s, s, "R", mouse_down_right(), t)
+    bt_cap(mx + 47.0 * s, my + 42.0 * s, 34.0 * s, 24.0 * s, s, "M", mouse_down_middle(), t)
+    return 0.0
+}
+# the holographic map: world-aligned, 160 world units to the panel's half width
+fn bt_holo_map(x, y, w, h, s, t) {
+    bind ms = 213.0 * s
+    bind mx = x + w - ms - 33.0 * s
+    bind my = y + h - ms - 20.0 * s
+    bt_text(mx + 66.0 * s, my - 30.0 * s, 15.0 * s, c_rgb(130.0, 225.0, 240.0), "HOLO MAP")
+    px_rect(mx, my, ms, ms, c_rgb(26.0, 120.0, 140.0), 0.42)
+    px_outline(mx, my, ms, ms, c_rgb(90.0, 200.0, 220.0), 0.55)
+    bind cx = mx + ms * 0.5
+    bind cy = my + ms * 0.5
+    px_line(cx, my, cx, my + ms, c_rgb(90.0, 200.0, 220.0), 0.5)
+    px_line(mx, cy, mx + ms, cy, c_rgb(90.0, 200.0, 220.0), 0.5)
+    bind k = ms * 0.5 / 160.0
+    bind px = st_get("bp_x", 0.0)
+    bind pz = st_get("bp_z", 0.0)
+    # platforms, health, power-ups, black holes, monsters
+    bind i = 0.0
+    while i < st_llen("bpl_x") {
+        bind dx = bt_wd(st_lget("bpl_x", i) - px) * k
+        bind dz = bt_wd(st_lget("bpl_z", i) - pz) * k
+        if abs(dx) < ms * 0.5 && abs(dz) < ms * 0.5 { px_rect(cx + dx - 1.5 * s, cy - dz - 1.5 * s, 3.0 * s, 3.0 * s, bt_rgbf(0.62, 0.78, 1.0), 0.6) }
+        bind i = i + 1.0
+    }
+    bind sets = [["bh_x", "bh_z", c_rgb(92.0, 255.0, 128.0), 3.5], ["bs_x", "bs_z", c_rgb(245.0, 224.0, 71.0), 3.5], ["bb_x", "bb_z", c_rgb(255.0, 112.0, 224.0), 4.5], ["bm_x", "bm_z", c_rgb(255.0, 71.0, 92.0), 4.0]]
+    bind q = 0.0
+    while q < len(sets) {
+        bind st = list_get(sets, q)
+        bind i = 0.0
+        while i < st_llen(list_get(st, 0)) {
+            bind dx = bt_wd(st_lget(list_get(st, 0), i) - px) * k
+            bind dz = bt_wd(st_lget(list_get(st, 1), i) - pz) * k
+            if abs(dx) < ms * 0.5 && abs(dz) < ms * 0.5 {
+                bind hs = list_get(st, 3) * s
+                px_rect(cx + dx - hs, cy - dz - hs, hs * 2.0, hs * 2.0, list_get(st, 2), 1.0)
+            }
+            bind i = i + 1.0
+        }
+        bind q = q + 1.0
+    }
+    px_rect(cx - 5.0 * s, cy - 5.0 * s, 10.0 * s, 10.0 * s, c_rgb(255.0, 255.0, 255.0), 1.0)
+    return 0.0
+}
+fn bt_stats_dialog(x, y, w, h, s) {
+    bind pw = 520.0 * s
+    bind px = x + (w - pw) * 0.5
+    bind py = y + 150.0 * s
+    px_rect(px, py, pw, 150.0 * s, c_rgb(8.0, 12.0, 20.0), 0.88)
+    px_outline(px, py, pw, 150.0 * s, c_rgb(110.0, 240.0, 220.0), 0.8)
+    bt_text(px + 20.0 * s, py + 12.0 * s, 20.0 * s, c_rgb(110.0, 240.0, 220.0), "STATS")
+    bt_text(px + 20.0 * s, py + 48.0 * s, 14.0 * s, c_rgb(225.0, 230.0, 240.0), "Ball r 0.68  pos " + num_str(floor(st_get("bp_x", 0.0))) + "," + num_str(floor(0.0 - st_get("bp_y", 0.0))) + "," + num_str(floor(st_get("bp_z", 0.0))) + "  w " + num_str(floor(st_get("bp_w", 0.0) * 100.0) / 100.0))
+    bt_text(px + 20.0 * s, py + 74.0 * s, 14.0 * s, c_rgb(225.0, 230.0, 240.0), "Level " + num_str(st_get("bp_lvl", 1.0)) + "  XP " + num_str(floor(st_get("bp_xp", 0.0))) + "/" + num_str(floor(st_get("bp_xpn", 12.0))) + "  HP " + num_str(floor(st_get("bp_hp", 0.0))) + "/" + num_str(st_get("bp_hpmax", 100.0)))
+    bt_text(px + 20.0 * s, py + 100.0 * s, 14.0 * s, c_rgb(225.0, 230.0, 240.0), "ATK " + num_str(st_get("bp_atk", 0.0)) + "  DEF " + num_str(st_get("bp_def", 0.0)) + "  DEX " + num_str(st_get("bp_dex", 0.0)) + "  STA " + num_str(st_get("bp_sta", 0.0)) + "  INT " + num_str(st_get("bp_int", 0.0)) + "   sword x" + num_str(floor(st_get("bp_swm", 1.0) * 100.0) / 100.0))
+    return 0.0
+}
